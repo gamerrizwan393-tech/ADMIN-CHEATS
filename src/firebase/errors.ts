@@ -69,6 +69,9 @@ export function getFriendlyErrorMessage(err: unknown): string {
   if (raw.includes('account-exists-with-different-credential')) {
     return 'An account already exists with this email using a different sign-in method.';
   }
+  if (raw.includes('DB_TIMEOUT') || raw.includes('auth/internal-error')) {
+    return 'Browser storage timed out. Please refresh the page and try again.';
+  }
   if (raw.includes('operation-not-allowed')) {
     return 'This sign-in method is not yet enabled in Firebase Console under Authentication > Sign-in method.';
   }
