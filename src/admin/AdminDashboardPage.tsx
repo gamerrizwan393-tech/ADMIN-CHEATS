@@ -7,13 +7,16 @@ import {
   DollarSign,
   Globe,
   Image as ImageIcon,
+  ImagePlus,
   Layers,
+  Loader2,
   MailCheck,
   MessageSquare,
   Package,
   Percent,
   Plus,
   RefreshCw,
+  RotateCcw,
   Save,
   Settings,
   ShieldCheck,
@@ -23,7 +26,9 @@ import {
   Video,
 } from 'lucide-react';
 import { Navigate } from 'react-router-dom';
+import { DEFAULT_LOGO_URL } from '../assets/seedData';
 import { isAdminEmail } from '../firebase/config';
+import { uploadImageAsset } from '../firebase/uploadImage';
 import { useAuth } from '../hooks/useAuth';
 import { useMarketplace } from '../hooks/useMarketplace';
 import type { Banner, Category, OrderStatus, Product, ProductCurrency, ProductPackage, SiteSettings, Tutorial } from '../types';
@@ -126,6 +131,9 @@ export function AdminDashboardPage() {
   const [clearingProducts, setClearingProducts] = useState(false);
   const [savingProduct, setSavingProduct] = useState(false);
   const [savingBanner, setSavingBanner] = useState(false);
+  const [bulkUploadingBanners, setBulkUploadingBanners] = useState(false);
+  const [bulkBannerStatus, setBulkBannerStatus] = useState('');
+  const multiBannerInputRef = useRef<HTMLInputElement>(null);
   const [savingTutorial, setSavingTutorial] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
   const [savingDiscountUid, setSavingDiscountUid] = useState<string | null>(null);
@@ -425,24 +433,90 @@ export function AdminDashboardPage() {
 
   const handleAddBanner = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bannerForm.title.trim()) return;
     if (!bannerForm.imageUrl.trim()) {
-      flash('Please upload or paste a banner image first.', 'error');
+      flash('Please upload or paste a 720×300 banner image first.', 'error');
       return;
     }
+    const autoTitle = bannerForm.title.trim() || `Banner ${banners.length + 1}`;
     const clean: Banner = {
       ...bannerForm,
+      title: autoTitle,
+      subtitle: (bannerForm.subtitle || '').trim(),
+      ctaText: (bannerForm.ctaText || '').trim(),
+      ctaLink: (bannerForm.ctaLink || '').trim(),
       id: bannerForm.id || `ban-${Date.now().toString(36)}`,
     };
     setSavingBanner(true);
     try {
       await upsertBanner(clean);
-      setBannerForm({ id: '', title: '', subtitle: '', imageUrl: '', ctaText: 'Browse Catalog', ctaLink: '/#catalog', sortOrder: banners.length + 2, active: true });
+      setBannerForm({ id: '', title: '', subtitle: '', imageUrl: '', ctaText: '', ctaLink: '', sortOrder: banners.length + 2, active: true });
       flash('Banner saved.', 'success');
     } catch (err) {
       flash(err instanceof Error ? err.message : 'Failed to save banner.', 'error');
     } finally {
       setSavingBanner(false);
+    }
+  };
+
+  const handleBulkBannerUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    setBulkUploadingBanners(true);
+    const maxOrder = banners.reduce((max, b) => Math.max(max, Number(b.sortOrder) || 0), 0);
+    let savedCount = 0;
+
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        setBulkBannerStatus(`Uploading ${i + 1} of ${files.length}...`);
+        const result = await uploadImageAsset(file, 'banners', 960);
+        const rawLabel = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim();
+        const banner: Banner = {
+          id: `ban-${Date.now().toString(36)}-${i}`,
+          title: (rawLabel || `Banner ${maxOrder + i + 1}`).slice(0, 80),
+          subtitle: '',
+          imageUrl: result.url,
+          ctaText: '',
+          ctaLink: '',
+          sortOrder: maxOrder + i + 1,
+          active: true,
+        };
+        await upsertBanner(banner);
+        savedCount += 1;
+      }
+      flash(`Saved ${savedCount} banner${savedCount === 1 ? '' : 's'}! Auto-slides every 5 seconds.`, 'success');
+    } catch (err) {
+      flash(
+        savedCount > 0
+          ? `Saved ${savedCount} banner(s), then hit an error: ${err instanceof Error ? err.message : 'Upload failed.'}`
+          : err instanceof Error
+          ? err.message
+          : 'Failed to upload banners.',
+        'error'
+      );
+    } finally {
+      setBulkUploadingBanners(false);
+      setBulkBannerStatus('');
+    }
+  };
+
+  const moveBanner = async (banner: Banner, dir: -1 | 1) => {
+    try {
+      await upsertBanner({ ...banner, sortOrder: Math.max(1, (Number(banner.sortOrder) || 1) + dir) });
+      flash('Banner order saved.', 'success');
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Failed to reorder banner.', 'error');
+    }
+  };
+
+  const toggleBannerActive = async (banner: Banner) => {
+    try {
+      await upsertBanner({ ...banner, active: !banner.active });
+      flash(banner.active ? 'Banner hidden.' : 'Banner activated.', 'success');
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Failed to update banner.', 'error');
     }
   };
 
@@ -1226,19 +1300,76 @@ export function AdminDashboardPage() {
         </div>
       )}
 
-      {/* BANNERS */}
+      {/* BANNERS (720x300 Auto-Slide every 5s) */}
       {tab === 'banners' && (
         <div className="space-y-4">
+          {/* Quick Multi-Banner Upload */}
+          <div className="ac-card rounded-3xl p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-base font-extrabold text-slate-900 dark:text-white">
+                  Upload Banners (720 × 300)
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Pick 2, 3, or more images together. They auto-slide continuously every <strong>5 seconds</strong>.
+                </p>
+              </div>
+              <span className="rounded-full bg-blue-50 dark:bg-blue-500/15 border border-blue-200 dark:border-blue-500/30 px-2.5 py-1 text-[10px] font-extrabold text-blue-700 dark:text-blue-300">
+                720 × 300 • 5s Loop
+              </span>
+            </div>
+
+            <input
+              ref={multiBannerInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              onChange={handleBulkBannerUpload}
+              className="sr-only"
+              aria-label="Upload multiple 720x300 banners"
+            />
+            <button
+              type="button"
+              disabled={bulkUploadingBanners}
+              onClick={() => multiBannerInputRef.current?.click()}
+              className="flex w-full items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed border-blue-300 dark:border-blue-500/40 bg-blue-50/50 dark:bg-blue-500/10 px-4 py-5 text-center hover:border-blue-500 transition disabled:opacity-60"
+            >
+              {bulkUploadingBanners ? (
+                <>
+                  <Loader2 className="h-5 w-5 animate-spin text-blue-600 dark:text-blue-400" />
+                  <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-white">
+                    {bulkBannerStatus || 'Uploading banners...'}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
+                    <ImagePlus className="h-5 w-5" />
+                  </span>
+                  <span className="text-left">
+                    <span className="block text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
+                      Select 2–3+ Banner Images at Once
+                    </span>
+                    <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                      Recommended size: 720 × 300 px (PNG, JPG, WEBP)
+                    </span>
+                  </span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {/* Single Banner Add / Edit Form */}
           <form onSubmit={handleAddBanner} className="ac-card rounded-3xl p-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="sm:col-span-2 flex items-center justify-between gap-2">
               <h2 className="font-display text-base font-extrabold text-slate-900 dark:text-white">
-                {bannerForm.id ? 'Edit Banner' : 'Add Banner'}
+                {bannerForm.id ? 'Edit Banner' : 'Add Single Banner (Optional Text / Link)'}
               </h2>
               {bannerForm.id && (
                 <button
                   type="button"
                   onClick={() =>
-                    setBannerForm({ id: '', title: '', subtitle: '', imageUrl: '', ctaText: 'Browse Catalog', ctaLink: '/#catalog', sortOrder: banners.length + 1, active: true })
+                    setBannerForm({ id: '', title: '', subtitle: '', imageUrl: '', ctaText: '', ctaLink: '', sortOrder: banners.length + 1, active: true })
                   }
                   className="text-xs font-bold text-slate-500 hover:text-slate-800 dark:hover:text-white"
                 >
@@ -1248,22 +1379,21 @@ export function AdminDashboardPage() {
             </div>
             <input
               type="text"
-              required
-              placeholder="Banner Title"
+              placeholder="Banner Title (optional)"
               value={bannerForm.title}
               onChange={(e) => setBannerForm((b) => ({ ...b, title: e.target.value }))}
               className="h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
             />
             <input
               type="text"
-              placeholder="Subtitle"
+              placeholder="Subtitle (leave blank for clean image banner)"
               value={bannerForm.subtitle || ''}
               onChange={(e) => setBannerForm((b) => ({ ...b, subtitle: e.target.value }))}
               className="h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
             />
             <input
               type="text"
-              placeholder="Button Text (e.g. Browse Catalog)"
+              placeholder="Button Text (optional)"
               value={bannerForm.ctaText || ''}
               onChange={(e) => setBannerForm((b) => ({ ...b, ctaText: e.target.value }))}
               className="h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
@@ -1271,7 +1401,7 @@ export function AdminDashboardPage() {
             <div className="grid grid-cols-2 gap-2">
               <input
                 type="text"
-                placeholder="Button Link (e.g. /categories)"
+                placeholder="Click Link (optional)"
                 value={bannerForm.ctaLink || ''}
                 onChange={(e) => setBannerForm((b) => ({ ...b, ctaLink: e.target.value }))}
                 className="h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
@@ -1291,18 +1421,18 @@ export function AdminDashboardPage() {
                 checked={bannerForm.active}
                 onChange={(e) => setBannerForm((b) => ({ ...b, active: e.target.checked }))}
               />
-              Active (show on Home page)
+              Active (include in 5-second rotation)
             </label>
             <div className="sm:col-span-2">
               <ImageUploadField
-                label="Banner Image"
+                label="Banner Image (720 × 300)"
                 required
                 value={bannerForm.imageUrl}
                 onChange={(url) => setBannerForm((b) => ({ ...b, imageUrl: url }))}
                 folder="banners"
                 maxDim={960}
-                aspect="wide"
-                placeholder="Or paste banner image URL"
+                aspect="banner"
+                placeholder="Or paste 720×300 banner image URL"
               />
             </div>
             <button
@@ -1315,42 +1445,79 @@ export function AdminDashboardPage() {
             </button>
           </form>
 
+          {/* Saved Banners List */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {banners.map((b) => (
-              <div key={b.id} className="ac-card overflow-hidden rounded-2xl">
-                <img src={b.imageUrl.startsWith('/src/assets/') ? `.${b.imageUrl}` : b.imageUrl} alt={b.title} referrerPolicy="no-referrer" className="h-32 w-full object-cover" />
-                <div className="p-3 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="font-bold text-sm truncate">{b.title}</p>
-                    <p className="text-[11px] text-slate-500">Order {b.sortOrder} · {b.active ? 'Active' : 'Hidden'}</p>
+            {[...banners]
+              .sort((a, b) => a.sortOrder - b.sortOrder)
+              .map((b) => (
+                <div key={b.id} className="ac-card overflow-hidden rounded-2xl">
+                  <div className="aspect-[720/300] w-full bg-black overflow-hidden">
+                    <img
+                      src={b.imageUrl.startsWith('/src/assets/') ? `.${b.imageUrl}` : b.imageUrl}
+                      alt={b.title}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setBannerForm({ ...b })}
-                      className="h-8 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 text-xs font-bold"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          await deleteBanner(b.id);
-                          flash('Banner deleted.', 'success');
-                        } catch (err) {
-                          flash(err instanceof Error ? err.message : 'Failed to delete banner.', 'error');
-                        }
-                      }}
-                      aria-label="Delete banner"
-                      className="h-8 w-8 flex items-center justify-center rounded-lg bg-red-50 dark:bg-red-500/15 text-red-600"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                  <div className="p-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-bold text-sm truncate">{b.title}</p>
+                      <p className="text-[11px] text-slate-500">Order {b.sortOrder} · {b.active ? 'Active' : 'Hidden'}</p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => moveBanner(b, -1)}
+                        aria-label="Move banner earlier"
+                        className="h-8 w-8 flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700"
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveBanner(b, 1)}
+                        aria-label="Move banner later"
+                        className="h-8 w-8 flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700"
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleBannerActive(b)}
+                        className={`h-8 rounded-lg px-2 text-[11px] font-bold ${
+                          b.active
+                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+                            : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                        }`}
+                      >
+                        {b.active ? 'On' : 'Off'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBannerForm({ ...b })}
+                        className="h-8 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 text-xs font-bold"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await deleteBanner(b.id);
+                            flash('Banner deleted.', 'success');
+                          } catch (err) {
+                            flash(err instanceof Error ? err.message : 'Failed to delete banner.', 'error');
+                          }
+                        }}
+                        aria-label="Delete banner"
+                        className="h-8 w-8 flex items-center justify-center rounded-lg bg-red-50 dark:bg-red-500/15 text-red-600"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              ))}
           </div>
         </div>
       )}
@@ -1556,9 +1723,19 @@ export function AdminDashboardPage() {
 
           {/* Brand & Logo */}
           <div className="space-y-3">
-            <h3 className="font-display text-sm font-extrabold text-slate-900 dark:text-white">Brand & Logo</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-display text-sm font-extrabold text-slate-900 dark:text-white">Brand & Logo</h3>
+              <button
+                type="button"
+                onClick={() => setSettingsDraft((s) => ({ ...s, logoUrl: DEFAULT_LOGO_URL }))}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Use Default Logo
+              </button>
+            </div>
             <ImageUploadField
-              label="Website Logo (Header & Footer)"
+              label="Website Logo (Header, Footer & Banner)"
               value={settingsDraft.logoUrl || ''}
               onChange={(url) => setSettingsDraft((s) => ({ ...s, logoUrl: url }))}
               folder="logos"

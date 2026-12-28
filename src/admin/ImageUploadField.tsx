@@ -10,7 +10,7 @@ interface ImageUploadFieldProps {
   maxDim?: number;
   placeholder?: string;
   required?: boolean;
-  aspect?: 'square' | 'wide';
+  aspect?: 'square' | 'wide' | 'banner';
 }
 
 export function ImageUploadField({
@@ -81,7 +81,11 @@ export function ImageUploadField({
         <div className="relative flex items-center gap-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 p-2.5">
           <div
             className={`relative shrink-0 overflow-hidden rounded-xl bg-slate-900 border border-slate-200/50 dark:border-slate-700 ${
-              aspect === 'wide' ? 'h-16 w-28' : 'h-16 w-16'
+              aspect === 'banner'
+                ? 'h-14 w-[134px] aspect-[720/300]'
+                : aspect === 'wide'
+                ? 'h-16 w-28'
+                : 'h-16 w-16'
             }`}
           >
             <img
