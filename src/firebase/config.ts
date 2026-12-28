@@ -1,4 +1,4 @@
-import { initializeApp, type FirebaseApp } from 'firebase/app';
+import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   browserLocalPersistence,
   browserPopupRedirectResolver,
@@ -7,7 +7,7 @@ import {
   initializeAuth,
   type Auth,
 } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore, type Firestore } from 'firebase/firestore';
+import { doc, getDocFromServer, getFirestore, initializeFirestore, type Firestore } from 'firebase/firestore';
 import { getStorage, type FirebaseStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -23,8 +23,19 @@ export const isFirebaseConfigured = Boolean(
   firebaseConfig.firestoreDatabaseId
 );
 
-app = initializeApp(firebaseConfig);
-db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+try {
+  db = initializeFirestore(
+    app,
+    {
+      experimentalAutoDetectLongPolling: true,
+      ignoreUndefinedProperties: true,
+    },
+    firebaseConfig.firestoreDatabaseId
+  );
+} catch {
+  db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+}
 try {
   auth = initializeAuth(app, {
     persistence: [browserLocalPersistence, browserSessionPersistence],
@@ -38,15 +49,30 @@ storage = getStorage(app);
 export { app, db, auth, storage };
 
 export async function testConnection(): Promise<boolean> {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-    return true;
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+  if (!isFirebaseConfigured) return false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await getDocFromServer(doc(db, 'test', 'connection'));
+      return true;
+    } catch {
+      if (attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+      }
     }
-    return false;
   }
+  return false;
 }
 
-export const BOOTSTRAP_ADMIN_EMAIL = 'gamerrizwan393@gmail.com';
+export const ADMIN_EMAILS = [
+  'gamerrizwan393@gmail.com',
+  'arafatyeamin33@gmail.com',
+] as const;
+
+export const BOOTSTRAP_ADMIN_EMAIL = ADMIN_EMAILS[0];
+
+export function isAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  const normalized = email.trim().toLowerCase();
+  return ADMIN_EMAILS.some((adminEmail) => adminEmail.toLowerCase() === normalized);
+}

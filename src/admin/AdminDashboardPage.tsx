@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { Navigate } from 'react-router-dom';
 import { buildStandardPackages } from '../assets/seedData';
-import { BOOTSTRAP_ADMIN_EMAIL } from '../firebase/config';
+import { isAdminEmail } from '../firebase/config';
 import { useAuth } from '../hooks/useAuth';
 import { useMarketplace } from '../hooks/useMarketplace';
 import type { Banner, Category, OrderStatus, Product, SiteSettings, Tutorial } from '../types';
@@ -126,7 +126,7 @@ export function AdminDashboardPage() {
     !isDemoMode &&
       firebaseUser &&
       !firebaseUser.emailVerified &&
-      firebaseUser.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
+      isAdminEmail(firebaseUser.email)
   );
 
   if (isUnverifiedAdminEmail) {

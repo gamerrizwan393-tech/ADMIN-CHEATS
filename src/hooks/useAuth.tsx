@@ -12,7 +12,7 @@ import {
   type User as FirebaseUser,
 } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
-import { auth, BOOTSTRAP_ADMIN_EMAIL, db, isFirebaseConfigured, testConnection } from '../firebase/config';
+import { auth, db, isAdminEmail, isFirebaseConfigured, testConnection } from '../firebase/config';
 import { getFriendlyErrorMessage, handleFirestoreError, OperationType } from '../firebase/errors';
 import type { UserProfile } from '../types';
 
@@ -131,7 +131,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isAdmin = Boolean(
     firebaseUser &&
       firebaseUser.emailVerified &&
-      firebaseUser.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
+      isAdminEmail(firebaseUser.email)
   );
 
   const login = async (email: string, password: string) => {

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { BrandEmblem } from '../components/BrandLogo';
-import { BOOTSTRAP_ADMIN_EMAIL } from '../firebase/config';
+import { isAdminEmail } from '../firebase/config';
 import { useAuth } from '../hooks/useAuth';
 
 function GoogleIcon() {
@@ -57,8 +57,7 @@ export function LoginPage() {
     setLoading(true);
     try {
       await login(email, password);
-      const target =
-        email.trim().toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase() ? '/admin' : redirectTo;
+      const target = isAdminEmail(email) ? '/admin' : redirectTo;
       navigate(target);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in.');
@@ -72,10 +71,7 @@ export function LoginPage() {
     setGoogleLoading(true);
     try {
       const user = await loginWithGoogle();
-      const target =
-        user.emailVerified && user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
-          ? '/admin'
-          : redirectTo;
+      const target = user.emailVerified && isAdminEmail(user.email) ? '/admin' : redirectTo;
       navigate(target);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in with Google.');
@@ -204,10 +200,7 @@ export function RegisterPage() {
     setGoogleLoading(true);
     try {
       const user = await loginWithGoogle();
-      const target =
-        user.emailVerified && user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
-          ? '/admin'
-          : '/account';
+      const target = user.emailVerified && isAdminEmail(user.email) ? '/admin' : '/account';
       navigate(target);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign up with Google.');
