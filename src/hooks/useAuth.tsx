@@ -1,10 +1,12 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
+  GoogleAuthProvider,
   onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut,
   updateProfile,
   type User as FirebaseUser,
@@ -23,24 +25,6 @@ export function generateSupportId(): string {
   return out;
 }
 
-const DEMO_USER_STORAGE = 'ac-demo-user';
-
-const DEFAULT_DEMO_USER: UserProfile = {
-  uid: 'demo-user-01',
-  fullName: 'Demo Player',
-  username: 'demo_player',
-  email: 'demo@admincheats.store',
-  supportId: 'AC-DEMO92',
-  role: 'user',
-  isSuspended: false,
-  walletBalance: 12.5,
-  diamondBalance: 79,
-  lifetimeOrders: 2,
-  totalSpent: 4.69,
-  createdAt: Date.now() - 1000 * 60 * 60 * 24 * 10,
-  updatedAt: Date.now(),
-};
-
 interface AuthContextValue {
   firebaseUser: FirebaseUser | null;
   profile: UserProfile | null;
@@ -49,13 +33,12 @@ interface AuthContextValue {
   isAdmin: boolean;
   dbConnected: boolean;
   login: (email: string, password: string) => Promise<void>;
+  loginWithGoogle: () => Promise<FirebaseUser>;
   register: (payload: { fullName: string; username: string; email: string; password: string }) => Promise<void>;
   logout: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   resendVerification: () => Promise<void>;
   updateUserProfile: (patch: { fullName: string; username: string; avatarUrl?: string }) => Promise<void>;
-  enterDemoMode: () => void;
-  exitDemoMode: () => void;
   refreshProfile: () => Promise<void>;
 }
 
@@ -66,13 +49,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [dbConnected, setDbConnected] = useState(true);
-  const [isDemoMode, setIsDemoMode] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(DEMO_USER_STORAGE) !== null;
-    } catch {
-      return false;
-    }
-  });
+  const isDemoMode = false;
 
   useEffect(() => {
     if (isFirebaseConfigured) {
@@ -89,11 +66,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (snap.exists()) {
         return snap.data() as UserProfile;
       }
+      const rawUsername = (user.email?.split('@')[0] || 'player').replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 32);
+      const safeUsername = rawUsername.length >= 2 ? rawUsername : `${rawUsername || 'p'}1`;
       const newProfile: UserProfile = {
         uid: user.uid,
-        fullName: user.displayName || user.email?.split('@')[0] || 'Player',
-        username: (user.email?.split('@')[0] || 'player').replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 32),
-        email: user.email || '',
+        fullName: (user.displayName || user.email?.split('@')[0] || 'Player').slice(0, 80),
+        username: safeUsername,
+        email: (user.email || '').slice(0, 120),
         supportId: generateSupportId(),
         role: 'user',
         isSuspended: false,
@@ -112,35 +91,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
-    // Restore demo session if explicitly enabled
     try {
-      const savedDemo = localStorage.getItem(DEMO_USER_STORAGE);
-      if (savedDemo) {
-        const parsed = JSON.parse(savedDemo) as UserProfile;
-        setProfile({ ...parsed, role: 'user' });
-        setIsDemoMode(true);
-      }
+      localStorage.removeItem('ac-demo-user');
     } catch {
-      // ignore corrupted demo storage
+      // ignore
     }
 
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       if (user) {
         try {
-          localStorage.removeItem(DEMO_USER_STORAGE);
-        } catch {
-          // ignore
-        }
-        setIsDemoMode(false);
-        try {
           const loaded = await loadOrCreateProfile(user);
           setProfile(loaded);
         } catch {
+          const rawUsername = (user.email?.split('@')[0] || 'player').replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 32);
           setProfile({
             uid: user.uid,
             fullName: user.displayName || user.email?.split('@')[0] || 'Player',
-            username: (user.email?.split('@')[0] || 'player').replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 32),
+            username: rawUsername.length >= 2 ? rawUsername : `${rawUsername || 'p'}1`,
             email: user.email || '',
             supportId: generateSupportId(),
             role: 'user',
@@ -152,15 +120,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           });
         }
       } else {
-        try {
-          const savedDemo = localStorage.getItem(DEMO_USER_STORAGE);
-          if (!savedDemo) {
-            setProfile(null);
-            setIsDemoMode(false);
-          }
-        } catch {
-          setProfile(null);
-        }
+        setProfile(null);
       }
       setAuthReady(true);
     });
@@ -169,8 +129,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const isAdmin = Boolean(
-    !isDemoMode &&
-      firebaseUser &&
+    firebaseUser &&
       firebaseUser.emailVerified &&
       firebaseUser.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
   );
@@ -178,6 +137,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = async (email: string, password: string) => {
     try {
       await signInWithEmailAndPassword(auth, email.trim(), password);
+    } catch (err) {
+      throw new Error(getFriendlyErrorMessage(err));
+    }
+  };
+
+  const loginWithGoogle = async (): Promise<FirebaseUser> => {
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      const cred = await signInWithPopup(auth, provider);
+      setFirebaseUser(cred.user);
+      try {
+        const loaded = await loadOrCreateProfile(cred.user);
+        setProfile(loaded);
+      } catch {
+        // onAuthStateChanged will hydrate fallback profile
+      }
+      return cred.user;
     } catch (err) {
       throw new Error(getFriendlyErrorMessage(err));
     }
@@ -226,10 +203,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async () => {
-    if (isDemoMode) {
-      exitDemoMode();
-      return;
-    }
     await signOut(auth);
     setProfile(null);
   };
@@ -256,16 +229,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const safeName = patch.fullName.trim().slice(0, 80);
     const safeUser = patch.username.trim().replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 40);
     const safeAvatar = patch.avatarUrl?.trim().slice(0, 500) || '';
-    if (isDemoMode) {
-      const updated = { ...profile, fullName: safeName, username: safeUser, avatarUrl: safeAvatar, updatedAt: Date.now() };
-      setProfile(updated);
-      try {
-        localStorage.setItem(DEMO_USER_STORAGE, JSON.stringify(updated));
-      } catch {
-        // ignore
-      }
-      return;
-    }
     try {
       const updatePayload: Record<string, unknown> = {
         fullName: safeName,
@@ -280,32 +243,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setProfile({ ...profile, fullName: safeName, username: safeUser, avatarUrl: safeAvatar || profile.avatarUrl });
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `users/${profile.uid}`);
-    }
-  };
-
-  const enterDemoMode = () => {
-    const demo: UserProfile = {
-      ...DEFAULT_DEMO_USER,
-      role: 'user',
-      fullName: 'Demo Player',
-      email: 'demo@admincheats.store',
-    };
-    setProfile(demo);
-    setIsDemoMode(true);
-    try {
-      localStorage.setItem(DEMO_USER_STORAGE, JSON.stringify(demo));
-    } catch {
-      // ignore
-    }
-  };
-
-  const exitDemoMode = () => {
-    setIsDemoMode(false);
-    setProfile(null);
-    try {
-      localStorage.removeItem(DEMO_USER_STORAGE);
-    } catch {
-      // ignore
     }
   };
 
@@ -329,13 +266,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAdmin,
         dbConnected,
         login,
+        loginWithGoogle,
         register,
         logout,
         resetPassword,
         resendVerification,
         updateUserProfile,
-        enterDemoMode,
-        exitDemoMode,
         refreshProfile,
       }}
     >

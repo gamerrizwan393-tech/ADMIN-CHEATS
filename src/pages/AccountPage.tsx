@@ -18,7 +18,7 @@ import { useAuth } from '../hooks/useAuth';
 import { useMarketplace } from '../hooks/useMarketplace';
 
 export function AccountPage() {
-  const { profile, firebaseUser, isDemoMode, isAdmin, logout, resendVerification, updateUserProfile } = useAuth();
+  const { profile, firebaseUser, isAdmin, logout, resendVerification, updateUserProfile } = useAuth();
   const { unreadNotificationsCount } = useMarketplace();
   const navigate = useNavigate();
 
@@ -92,7 +92,7 @@ export function AccountPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-4 animate-ac-fade">
       {/* Unverified Email Reminder */}
-      {!isDemoMode && firebaseUser && !firebaseUser.emailVerified && (
+      {firebaseUser && !firebaseUser.emailVerified && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-2xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-3.5 text-xs text-amber-800 dark:text-amber-200">
           <div className="flex items-center gap-2">
             <MailCheck className="h-4 w-4 shrink-0" />
@@ -226,7 +226,7 @@ export function AccountPage() {
           <span className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-500/20">
             <LogOut className="h-4 w-4" />
           </span>
-          {isDemoMode ? 'Exit Demo Mode' : 'Log Out'}
+          Log Out
         </button>
       </div>
 

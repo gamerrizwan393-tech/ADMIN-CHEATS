@@ -61,8 +61,16 @@ export function getFriendlyErrorMessage(err: unknown): string {
   if (raw.includes('weak-password')) return 'Password must be at least 6 characters long.';
   if (raw.includes('invalid-email')) return 'Please enter a valid email address.';
   if (raw.includes('too-many-requests')) return 'Too many attempts. Please wait a moment and try again.';
+  if (raw.includes('popup-closed-by-user')) return 'Google sign-in popup was closed before finishing.';
+  if (raw.includes('popup-blocked')) return 'Popup was blocked by your browser. Please allow popups and try again.';
+  if (raw.includes('unauthorized-domain')) {
+    return 'This domain is not authorized yet. Add it in Firebase Console → Authentication → Settings → Authorized domains.';
+  }
+  if (raw.includes('account-exists-with-different-credential')) {
+    return 'An account already exists with this email using a different sign-in method.';
+  }
   if (raw.includes('operation-not-allowed')) {
-    return 'Email/Password sign-in is not yet enabled in Firebase Console. Switch to Demo Mode or enable Email/Password under Authentication > Sign-in method.';
+    return 'This sign-in method is not yet enabled in Firebase Console under Authentication > Sign-in method.';
   }
   if (raw.includes('Quota exceeded')) {
     return 'Daily database quota exceeded. Quota resets at midnight Pacific time.';

@@ -2,12 +2,10 @@ import { useMemo, useState } from 'react';
 import { ArrowRight, Mail, MessageCircle, Search, Send, Sparkles, Star, X } from 'lucide-react';
 import { BannerSlider } from '../components/BannerSlider';
 import { ProductCard } from '../components/ProductCard';
-import { useAuth } from '../hooks/useAuth';
 import { useMarketplace } from '../hooks/useMarketplace';
 
 export function HomePage() {
   const { products, categories, banners, settings, selectedCategory, setSelectedCategory } = useMarketplace();
-  const { isDemoMode } = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
 
   const filterButtons = useMemo(() => {
@@ -67,13 +65,6 @@ export function HomePage() {
 
   return (
     <div className="space-y-5 sm:space-y-6 animate-ac-fade">
-      {/* Explicit Demo Mode Notice */}
-      {isDemoMode && (
-        <div className="rounded-2xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-4 py-2.5 text-xs sm:text-sm font-medium text-amber-800 dark:text-amber-200">
-          Demo Mode is active — orders, edits, and rewards are stored locally in this browser.
-        </div>
-      )}
-
       {/* Hero Banner Slider */}
       <BannerSlider banners={banners} />
 

@@ -5,8 +5,31 @@ import { BrandEmblem } from '../components/BrandLogo';
 import { BOOTSTRAP_ADMIN_EMAIL } from '../firebase/config';
 import { useAuth } from '../hooks/useAuth';
 
+function GoogleIcon() {
+  return (
+    <svg className="h-[18px] w-[18px] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+      />
+      <path
+        fill="#34A853"
+        d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 000 10.76l3.98-3.09z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+      />
+    </svg>
+  );
+}
+
 export function LoginPage() {
-  const { login, enterDemoMode } = useAuth();
+  const { login, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const redirectTo = (location.state as { from?: string } | null)?.from || '/account';
@@ -15,6 +38,7 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -34,6 +58,23 @@ export function LoginPage() {
       setError(err instanceof Error ? err.message : 'Unable to sign in.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleGoogleLogin = async () => {
+    setError('');
+    setGoogleLoading(true);
+    try {
+      const user = await loginWithGoogle();
+      const target =
+        user.emailVerified && user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
+          ? '/admin'
+          : redirectTo;
+      navigate(target);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to sign in with Google.');
+    } finally {
+      setGoogleLoading(false);
     }
   };
 
@@ -111,21 +152,21 @@ export function LoginPage() {
           </button>
         </form>
 
-        <div className="mt-5 border-t border-slate-100 dark:border-slate-800 pt-4 space-y-2.5">
-          <p className="text-center text-xs text-slate-500 dark:text-slate-400">
-            Explore without Firebase Email/Password setup:
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              enterDemoMode();
-              navigate(redirectTo);
-            }}
-            className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition"
-          >
-            Demo User
-          </button>
+        <div className="mt-5 flex items-center gap-3">
+          <div className="h-px flex-1 bg-slate-200 dark:bg-slate-700/80" />
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">or</span>
+          <div className="h-px flex-1 bg-slate-200 dark:bg-slate-700/80" />
         </div>
+
+        <button
+          type="button"
+          disabled={googleLoading || loading}
+          onClick={handleGoogleLogin}
+          className="mt-4 flex h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/90 text-sm font-bold text-slate-800 dark:text-slate-100 shadow-sm hover:bg-slate-50 dark:hover:bg-slate-700/80 transition disabled:opacity-60 cursor-pointer"
+        >
+          <GoogleIcon />
+          {googleLoading ? 'Connecting to Google...' : 'Continue with Google'}
+        </button>
 
         <p className="mt-5 text-center text-xs text-slate-600 dark:text-slate-400">
           Don&apos;t have an account?{' '}
@@ -139,7 +180,7 @@ export function LoginPage() {
 }
 
 export function RegisterPage() {
-  const { register } = useAuth();
+  const { register, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
 
   const [fullName, setFullName] = useState('');
@@ -149,7 +190,25 @@ export function RegisterPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
+
+  const handleGoogleSignUp = async () => {
+    setError('');
+    setGoogleLoading(true);
+    try {
+      const user = await loginWithGoogle();
+      const target =
+        user.emailVerified && user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
+          ? '/admin'
+          : '/account';
+      navigate(target);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to sign up with Google.');
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -282,6 +341,22 @@ export function RegisterPage() {
             {loading ? 'Creating account...' : 'Create Account'}
           </button>
         </form>
+
+        <div className="mt-5 flex items-center gap-3">
+          <div className="h-px flex-1 bg-slate-200 dark:bg-slate-700/80" />
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">or</span>
+          <div className="h-px flex-1 bg-slate-200 dark:bg-slate-700/80" />
+        </div>
+
+        <button
+          type="button"
+          disabled={googleLoading || loading}
+          onClick={handleGoogleSignUp}
+          className="mt-4 flex h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/90 text-sm font-bold text-slate-800 dark:text-slate-100 shadow-sm hover:bg-slate-50 dark:hover:bg-slate-700/80 transition disabled:opacity-60 cursor-pointer"
+        >
+          <GoogleIcon />
+          {googleLoading ? 'Connecting to Google...' : 'Sign up with Google'}
+        </button>
 
         <p className="mt-5 text-center text-xs text-slate-600 dark:text-slate-400">
           Already have an account?{' '}
