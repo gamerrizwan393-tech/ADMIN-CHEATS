@@ -1,0 +1,6 @@
+{
+  "name": "ADMIN CHEATS",
+  "description": "Mobile-first gaming and digital products marketplace with instant package selection, diamond rewards, order tracking, tutorials, customer support, and protected admin management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,257 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile and marketplace metrics.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "username": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-zA-Z0-9_.-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 120 },
+        "supportId": { "type": "string", "maxLength": 24, "pattern": "^AC-[A-Z0-9]+$" },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "isSuspended": { "type": "boolean" },
+        "walletBalance": { "type": "number" },
+        "diamondBalance": { "type": "number" },
+        "lifetimeOrders": { "type": "number" },
+        "totalSpent": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "username", "email", "supportId", "role", "isSuspended", "walletBalance", "diamondBalance", "lifetimeOrders", "totalSpent", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Product filter category.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "sortOrder": { "type": "number" },
+        "active": { "type": "boolean" }
+      },
+      "required": ["id", "name", "slug", "sortOrder", "active"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Gaming or digital product listing with duration packages.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "description": { "type": "string", "maxLength": 1200 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "imageStyle": { "type": "string", "enum": ["square", "wide"] },
+        "badgeLabel": { "type": "string", "maxLength": 24 },
+        "badgeTone": { "type": "string", "enum": ["amber", "purple", "red", "blue"] },
+        "discountPercent": { "type": "number" },
+        "availability": { "type": "string", "enum": ["In Stock", "Limited", "Out of Stock"] },
+        "deliveryInfo": { "type": "string", "maxLength": 160 },
+        "isPopular": { "type": "boolean" },
+        "isRecent": { "type": "boolean" },
+        "packages": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "category", "description", "imageUrl", "imageStyle", "discountPercent", "availability", "deliveryInfo", "isPopular", "isRecent", "packages"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer purchase order with unique ID and status workflow.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderCode": { "type": "string", "maxLength": 32 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 120 },
+        "productId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productName": { "type": "string", "maxLength": 80 },
+        "productImage": { "type": "string", "maxLength": 500 },
+        "packageLabel": { "type": "string", "maxLength": 32 },
+        "originalPrice": { "type": "number" },
+        "price": { "type": "number" },
+        "discountPercent": { "type": "number" },
+        "diamondsEarned": { "type": "number" },
+        "status": { "type": "string", "enum": ["Pending", "Processing", "Completed", "Cancelled", "Refunded"] },
+        "note": { "type": "string", "maxLength": 500 },
+        "deliveryCode": { "type": "string", "maxLength": 240 },
+        "idempotencyKey": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orderCode", "userId", "productId", "productName", "packageLabel", "price", "status", "idempotencyKey", "createdAt", "updatedAt"]
+    },
+    "DiamondTransaction": {
+      "title": "DiamondTransaction",
+      "description": "Reward point earning or redemption ledger entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["earn", "redeem", "bonus", "adjustment"] },
+        "amount": { "type": "number" },
+        "description": { "type": "string", "maxLength": 200 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "type", "amount", "description", "createdAt"]
+    },
+    "Banner": {
+      "title": "Banner",
+      "description": "Home page promotional carousel banner.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 80 },
+        "subtitle": { "type": "string", "maxLength": 140 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "ctaText": { "type": "string", "maxLength": 32 },
+        "ctaLink": { "type": "string", "maxLength": 200 },
+        "sortOrder": { "type": "number" },
+        "active": { "type": "boolean" }
+      },
+      "required": ["id", "title", "imageUrl", "sortOrder", "active"]
+    },
+    "Tutorial": {
+      "title": "Tutorial",
+      "description": "Step-by-step gaming tool guide and video tutorial.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 100 },
+        "category": { "type": "string", "maxLength": 48 },
+        "description": { "type": "string", "maxLength": 800 },
+        "thumbnailUrl": { "type": "string", "maxLength": 500 },
+        "videoUrl": { "type": "string", "maxLength": 500 },
+        "duration": { "type": "string", "maxLength": 20 },
+        "steps": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "category", "description", "steps"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "User order alert or global marketplace announcement.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 100 },
+        "message": { "type": "string", "maxLength": 400 },
+        "type": { "type": "string", "enum": ["order", "reward", "announcement", "support"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "title", "message", "type", "read", "createdAt"]
+    },
+    "SupportRequest": {
+      "title": "SupportRequest",
+      "description": "Customer support ticket tied to a user Support ID.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "supportId": { "type": "string", "maxLength": 24 },
+        "email": { "type": "string", "maxLength": 120 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["Open", "In Progress", "Resolved"] },
+        "adminReply": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "supportId", "subject", "message", "status", "createdAt"]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Publicly readable brand settings, social links, reward rates, and announcements.",
+      "type": "object",
+      "properties": {
+        "siteName": { "type": "string", "maxLength": 48 },
+        "tagline": { "type": "string", "maxLength": 120 },
+        "domainLabel": { "type": "string", "maxLength": 80 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "accentColor": { "type": "string", "maxLength": 20 },
+        "announcement": { "type": "string", "maxLength": 280 },
+        "earnDiamondsPerDollar": { "type": "number" },
+        "redeemRateDiamonds": { "type": "number" },
+        "redeemValueUsd": { "type": "number" },
+        "whatsappUrl": { "type": "string", "maxLength": 300 },
+        "telegramUrl": { "type": "string", "maxLength": 300 },
+        "discordUrl": { "type": "string", "maxLength": 300 },
+        "instagramUrl": { "type": "string", "maxLength": 300 },
+        "youtubeUrl": { "type": "string", "maxLength": 300 },
+        "facebookUrl": { "type": "string", "maxLength": 300 },
+        "supportEmail": { "type": "string", "maxLength": 120 }
+      },
+      "required": ["siteName", "tagline", "domainLabel", "earnDiamondsPerDollar", "redeemRateDiamonds"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Immutable record of privileged admin actions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 120 },
+        "action": { "type": "string", "maxLength": 100 },
+        "target": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "action", "target", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Trusted administrator UID allowlist (console/admin managed)."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Private user profiles and account statistics."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "Category" },
+      "description": "Marketplace filter categories."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "Product" },
+      "description": "Marketplace catalog items and duration packages."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "Order" },
+      "description": "Customer orders keyed by idempotency ID."
+    },
+    "/diamondTransactions/{txId}": {
+      "schema": { "$ref": "DiamondTransaction" },
+      "description": "Diamond reward ledger entries."
+    },
+    "/banners/{bannerId}": {
+      "schema": { "$ref": "Banner" },
+      "description": "Hero slider banners."
+    },
+    "/tutorials/{tutorialId}": {
+      "schema": { "$ref": "Tutorial" },
+      "description": "Step-by-step gaming tutorials."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "NotificationItem" },
+      "description": "Order notifications and global announcements."
+    },
+    "/supportRequests/{ticketId}": {
+      "schema": { "$ref": "SupportRequest" },
+      "description": "Customer support tickets."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "SiteSettings" },
+      "description": "Global site configuration document."
+    },
+    "/adminAuditLogs/{logId}": {
+      "schema": { "$ref": "AdminAuditLog" },
+      "description": "Immutable admin action audit trail."
+    }
+  }
+}
