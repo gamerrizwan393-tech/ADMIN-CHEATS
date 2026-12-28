@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Bot, Cpu, Shield, Smartphone, Sparkles, Terminal, Zap } from 'lucide-react';
 import type { Product } from '../types';
 
@@ -31,6 +31,9 @@ export function ProductArtwork({
   rounded?: string;
 }) {
   const [imgError, setImgError] = useState(false);
+  useEffect(() => {
+    setImgError(false);
+  }, [product.imageUrl]);
   const { bg, accent, glow, Icon } = categoryVisual(product.category);
 
   const initials = product.name

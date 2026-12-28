@@ -85,7 +85,7 @@ service cloud.firestore {
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
         && data.category is string && data.category.size() >= 1 && data.category.size() <= 48
         && data.description is string && data.description.size() <= 1200
-        && data.imageUrl is string && data.imageUrl.size() <= 500
+        && data.imageUrl is string && data.imageUrl.size() <= 350000
         && data.imageStyle in ['square', 'wide']
         && (!('badgeLabel' in data) || (data.badgeLabel is string && data.badgeLabel.size() <= 24))
         && (!('badgeTone' in data) || (data.badgeTone in ['amber', 'purple', 'red', 'blue']))
@@ -115,7 +115,7 @@ service cloud.firestore {
         && data.orderCode is string && data.orderCode.size() >= 4 && data.orderCode.size() <= 32
         && (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 120))
         && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 80
-        && (!('productImage' in data) || (data.productImage is string && data.productImage.size() <= 500))
+        && (!('productImage' in data) || (data.productImage is string && data.productImage.size() <= 350000))
         && data.packageLabel is string && data.packageLabel.size() >= 1 && data.packageLabel.size() <= 32
         && (!('originalPrice' in data) || (data.originalPrice is number && data.originalPrice >= 0))
         && data.price is number && data.price >= 0 && data.price <= 100000
@@ -143,7 +143,7 @@ service cloud.firestore {
         && isValidId(data.id)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
         && (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 140))
-        && data.imageUrl is string && data.imageUrl.size() <= 500
+        && data.imageUrl is string && data.imageUrl.size() <= 350000
         && (!('ctaText' in data) || (data.ctaText is string && data.ctaText.size() <= 32))
         && (!('ctaLink' in data) || (data.ctaLink is string && data.ctaLink.size() <= 200))
         && data.sortOrder is number
@@ -157,7 +157,7 @@ service cloud.firestore {
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
         && data.category is string && data.category.size() >= 1 && data.category.size() <= 48
         && data.description is string && data.description.size() <= 800
-        && (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 500))
+        && (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 350000))
         && (!('videoUrl' in data) || (data.videoUrl is string && data.videoUrl.size() <= 500))
         && (!('duration' in data) || (data.duration is string && data.duration.size() <= 20))
         && data.steps is list && data.steps.size() <= 20 && (data.steps.size() == 0 || data.steps[0] is string);

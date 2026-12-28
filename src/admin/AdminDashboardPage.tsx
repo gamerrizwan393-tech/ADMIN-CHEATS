@@ -24,6 +24,7 @@ import { BOOTSTRAP_ADMIN_EMAIL } from '../firebase/config';
 import { useAuth } from '../hooks/useAuth';
 import { useMarketplace } from '../hooks/useMarketplace';
 import type { Banner, Category, OrderStatus, Product, SiteSettings, Tutorial } from '../types';
+import { ImageUploadField } from './ImageUploadField';
 
 type AdminTab = 'overview' | 'products' | 'categories' | 'orders' | 'users' | 'banners' | 'tutorials' | 'support' | 'settings';
 
@@ -206,21 +207,25 @@ export function AdminDashboardPage() {
       isRecent: editingProd.isRecent,
       packages: buildStandardPackages(Number(editingProd.baseDayPrice) || 0.5, Number(editingProd.discountPercent) || 0),
     };
-    await upsertProduct(prod);
-    setEditingProd({
-      name: '',
-      category: categories[0]?.name || 'NON ROOT',
-      description: '',
-      imageUrl: '',
-      imageStyle: 'square',
-      baseDayPrice: 0.6,
-      discountPercent: 10,
-      availability: 'In Stock',
-      deliveryInfo: 'Instant digital license delivered to Order History',
-      isPopular: true,
-      isRecent: true,
-    });
-    flash(`Saved product "${prod.name}".`);
+    try {
+      await upsertProduct(prod);
+      setEditingProd({
+        name: '',
+        category: categories[0]?.name || 'NON ROOT',
+        description: '',
+        imageUrl: '',
+        imageStyle: 'square',
+        baseDayPrice: 0.6,
+        discountPercent: 10,
+        availability: 'In Stock',
+        deliveryInfo: 'Instant digital license delivered to Order History',
+        isPopular: true,
+        isRecent: true,
+      });
+      flash(`Saved product "${prod.name}".`);
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Failed to save product.');
+    }
   };
 
   const handleAddCategory = async (e: React.FormEvent) => {
@@ -244,14 +249,22 @@ export function AdminDashboardPage() {
 
   const handleAddBanner = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bannerForm.title.trim() || !bannerForm.imageUrl.trim()) return;
+    if (!bannerForm.title.trim()) return;
+    if (!bannerForm.imageUrl.trim()) {
+      flash('Please upload or paste a banner image first.');
+      return;
+    }
     const clean: Banner = {
       ...bannerForm,
       id: bannerForm.id || `ban-${Date.now().toString(36)}`,
     };
-    await upsertBanner(clean);
-    setBannerForm({ id: '', title: '', subtitle: '', imageUrl: '', ctaText: 'Browse Catalog', ctaLink: '/#catalog', sortOrder: banners.length + 2, active: true });
-    flash('Banner saved.');
+    try {
+      await upsertBanner(clean);
+      setBannerForm({ id: '', title: '', subtitle: '', imageUrl: '', ctaText: 'Browse Catalog', ctaLink: '/#catalog', sortOrder: banners.length + 2, active: true });
+      flash('Banner saved.');
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Failed to save banner.');
+    }
   };
 
   const handleAddTutorial = async (e: React.FormEvent) => {
@@ -465,12 +478,14 @@ export function AdminDashboardPage() {
                 </select>
               </div>
             </div>
-            <input
-              type="text"
-              placeholder="Image URL (optional — auto emblem fallback if blank)"
+            <ImageUploadField
+              label="Product Image"
               value={editingProd.imageUrl}
-              onChange={(e) => setEditingProd((p) => ({ ...p, imageUrl: e.target.value }))}
-              className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+              onChange={(url) => setEditingProd((p) => ({ ...p, imageUrl: url }))}
+              folder="products"
+              maxDim={640}
+              aspect={editingProd.imageStyle}
+              placeholder="Image URL (optional — auto emblem fallback if blank)"
             />
             <textarea
               rows={2}
@@ -506,11 +521,25 @@ export function AdminDashboardPage() {
           <div className="lg:col-span-7 space-y-2.5">
             {products.map((p) => (
               <div key={p.id} className="ac-card flex items-center justify-between gap-3 rounded-2xl p-3.5">
-                <div className="min-w-0">
-                  <p className="font-display text-sm font-extrabold text-slate-900 dark:text-white truncate">{p.name}</p>
-                  <p className="text-xs text-slate-500">
-                    {p.category} · {p.discountPercent}% OFF · {p.availability}
-                  </p>
+                <div className="flex items-center gap-3 min-w-0">
+                  {p.imageUrl ? (
+                    <img
+                      src={p.imageUrl.startsWith('/src/assets/') ? `.${p.imageUrl}` : p.imageUrl}
+                      alt={p.name}
+                      referrerPolicy="no-referrer"
+                      className="h-11 w-11 shrink-0 rounded-xl object-cover bg-slate-900 border border-slate-200 dark:border-slate-700"
+                    />
+                  ) : (
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400">
+                      <Package className="h-4 w-4" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="font-display text-sm font-extrabold text-slate-900 dark:text-white truncate">{p.name}</p>
+                    <p className="text-xs text-slate-500">
+                      {p.category} · {p.discountPercent}% OFF · {p.availability}
+                    </p>
+                  </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <button
@@ -699,19 +728,23 @@ export function AdminDashboardPage() {
             />
             <input
               type="text"
-              required
-              placeholder="Image URL"
-              value={bannerForm.imageUrl}
-              onChange={(e) => setBannerForm((b) => ({ ...b, imageUrl: e.target.value }))}
-              className="h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
-            />
-            <input
-              type="text"
               placeholder="Subtitle"
               value={bannerForm.subtitle}
               onChange={(e) => setBannerForm((b) => ({ ...b, subtitle: e.target.value }))}
-              className="h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm sm:col-span-2"
+              className="h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
             />
+            <div className="sm:col-span-2">
+              <ImageUploadField
+                label="Banner Image"
+                required
+                value={bannerForm.imageUrl}
+                onChange={(url) => setBannerForm((b) => ({ ...b, imageUrl: url }))}
+                folder="banners"
+                maxDim={960}
+                aspect="wide"
+                placeholder="Or paste banner image URL"
+              />
+            </div>
             <button type="submit" className="h-10 rounded-xl ac-btn-gradient text-xs font-bold text-white sm:col-span-2">
               Save Banner
             </button>
@@ -764,6 +797,15 @@ export function AdminDashboardPage() {
               value={tutForm.videoUrl}
               onChange={(e) => setTutForm((f) => ({ ...f, videoUrl: e.target.value }))}
               className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+            />
+            <ImageUploadField
+              label="Thumbnail Image (optional)"
+              value={tutForm.thumbnailUrl}
+              onChange={(url) => setTutForm((f) => ({ ...f, thumbnailUrl: url }))}
+              folder="tutorials"
+              maxDim={640}
+              aspect="wide"
+              placeholder="Or paste thumbnail URL"
             />
             <textarea
               rows={2}
