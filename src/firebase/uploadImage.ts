@@ -6,7 +6,7 @@ const MAX_DATA_URL_LEN = 320_000; // Fits safely under firestore.rules (350,000)
 const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|avif|bmp|ico|heic|heif|jfif)$/i;
 const STORAGE_TIMEOUT_MS = 8_000;
 
-export type UploadFolder = 'products' | 'banners' | 'tutorials';
+export type UploadFolder = 'products' | 'banners' | 'tutorials' | 'logos';
 
 export interface UploadResult {
   url: string;

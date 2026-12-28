@@ -28,6 +28,7 @@ export interface ProductPackage {
 
 export type ProductAvailability = 'In Stock' | 'Limited' | 'Out of Stock';
 export type BadgeTone = 'amber' | 'purple' | 'red' | 'blue';
+export type ProductCurrency = 'USD' | 'BDT';
 
 export interface Product {
   id: string;
@@ -36,6 +37,7 @@ export interface Product {
   description: string;
   imageUrl: string;
   imageStyle: 'square' | 'wide';
+  currency?: ProductCurrency;
   badgeLabel?: string;
   badgeTone?: BadgeTone;
   discountPercent: number;
@@ -141,16 +143,25 @@ export interface SiteSettings {
   logoUrl?: string;
   accentColor?: string;
   announcement?: string;
+  footerDescription?: string;
+  copyrightText?: string;
+  searchPlaceholder?: string;
   earnDiamondsPerDollar: number;
   redeemRateDiamonds: number;
   redeemValueUsd?: number;
   whatsappUrl?: string;
+  whatsappSub?: string;
   telegramUrl?: string;
+  telegramSub?: string;
   discordUrl?: string;
+  discordSub?: string;
   instagramUrl?: string;
+  instagramSub?: string;
   youtubeUrl?: string;
+  youtubeSub?: string;
   facebookUrl?: string;
   supportEmail?: string;
+  emailSub?: string;
 }
 
 export interface AdminAuditLog {

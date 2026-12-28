@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -19,12 +19,51 @@ import {
   Video,
 } from 'lucide-react';
 import { Navigate } from 'react-router-dom';
-import { buildStandardPackages } from '../assets/seedData';
 import { isAdminEmail } from '../firebase/config';
 import { useAuth } from '../hooks/useAuth';
 import { useMarketplace } from '../hooks/useMarketplace';
-import type { Banner, Category, OrderStatus, Product, SiteSettings, Tutorial } from '../types';
+import type { Banner, Category, OrderStatus, Product, ProductCurrency, ProductPackage, SiteSettings, Tutorial } from '../types';
+import { currencySymbol, formatMoney } from '../utils/currency';
 import { ImageUploadField } from './ImageUploadField';
+
+interface EditablePackageRow {
+  id: string;
+  label: string;
+  durationHours: number;
+  price: string;
+  originalPrice: string;
+}
+
+const PACKAGE_PRESETS: { id: string; label: string; durationHours: number }[] = [
+  { id: '1d', label: '1 DAY', durationHours: 24 },
+  { id: '2d', label: '2 DAYS', durationHours: 48 },
+  { id: '3d', label: '3 DAYS', durationHours: 72 },
+  { id: '7d', label: '7 DAYS', durationHours: 168 },
+  { id: '15d', label: '15 DAYS', durationHours: 360 },
+  { id: '30d', label: '30 DAYS', durationHours: 720 },
+  { id: '50d', label: '50 DAYS', durationHours: 1200 },
+  { id: 'permanent', label: 'PERMANENT', durationHours: 87600 },
+];
+
+function createDefaultPackageRows(): EditablePackageRow[] {
+  return [
+    { id: '1d', label: '1 DAY', durationHours: 24, price: '50', originalPrice: '' },
+    { id: '2d', label: '2 DAYS', durationHours: 48, price: '90', originalPrice: '' },
+    { id: '7d', label: '7 DAYS', durationHours: 168, price: '250', originalPrice: '' },
+    { id: '30d', label: '30 DAYS', durationHours: 720, price: '650', originalPrice: '' },
+    { id: 'permanent', label: 'PERMANENT', durationHours: 87600, price: '1200', originalPrice: '' },
+  ];
+}
+
+function packagesToRows(packages: ProductPackage[]): EditablePackageRow[] {
+  return packages.map((pkg) => ({
+    id: pkg.id,
+    label: pkg.label,
+    durationHours: pkg.durationHours,
+    price: String(pkg.discountedPrice),
+    originalPrice: pkg.originalPrice > pkg.discountedPrice ? String(pkg.originalPrice) : '',
+  }));
+}
 
 type AdminTab = 'overview' | 'products' | 'categories' | 'orders' | 'users' | 'banners' | 'tutorials' | 'support' | 'settings';
 
@@ -61,6 +100,21 @@ export function AdminDashboardPage() {
   const [orderSearch, setOrderSearch] = useState('');
   const [userSearch, setUserSearch] = useState('');
 
+  const createEmptyProductDraft = () => ({
+    id: undefined as string | undefined,
+    name: '',
+    category: categories[0]?.name || 'NON ROOT',
+    description: '',
+    imageUrl: '',
+    imageStyle: 'square' as 'square' | 'wide',
+    currency: 'BDT' as ProductCurrency,
+    availability: 'In Stock' as Product['availability'],
+    deliveryInfo: 'Instant digital license delivered to Order History',
+    isPopular: true,
+    isRecent: true,
+    packages: createDefaultPackageRows(),
+  });
+
   // Form states
   const [editingProd, setEditingProd] = useState<{
     id?: string;
@@ -69,25 +123,13 @@ export function AdminDashboardPage() {
     description: string;
     imageUrl: string;
     imageStyle: 'square' | 'wide';
-    baseDayPrice: number;
-    discountPercent: number;
+    currency: ProductCurrency;
     availability: Product['availability'];
     deliveryInfo: string;
     isPopular: boolean;
     isRecent: boolean;
-  }>({
-    name: '',
-    category: categories[0]?.name || 'NON ROOT',
-    description: '',
-    imageUrl: '',
-    imageStyle: 'square',
-    baseDayPrice: 0.6,
-    discountPercent: 10,
-    availability: 'In Stock',
-    deliveryInfo: 'Instant digital license delivered to Order History',
-    isPopular: true,
-    isRecent: true,
-  });
+    packages: EditablePackageRow[];
+  }>(createEmptyProductDraft);
 
   const [newCatName, setNewCatName] = useState('');
   const [bannerForm, setBannerForm] = useState<Banner>({
@@ -101,6 +143,7 @@ export function AdminDashboardPage() {
     active: true,
   });
   const [tutForm, setTutForm] = useState({
+    id: '',
     title: '',
     category: 'Getting Started',
     duration: '3:00',
@@ -110,6 +153,12 @@ export function AdminDashboardPage() {
     stepsText: '',
   });
   const [settingsDraft, setSettingsDraft] = useState<SiteSettings>(settings);
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  useEffect(() => {
+    setSettingsDraft(settings);
+  }, [settings]);
+
   const [annTitle, setAnnTitle] = useState('');
   const [annMessage, setAnnMessage] = useState('');
   const [deliveryDrafts, setDeliveryDrafts] = useState<Record<string, string>>({});
@@ -190,7 +239,44 @@ export function AdminDashboardPage() {
 
   const handleProductSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    const id = editingProd.id || editingProd.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32) || `prod-${Date.now()}`;
+    const cleanedPackages: ProductPackage[] = editingProd.packages
+      .map((row, idx) => {
+        const label = row.label.trim();
+        const price = Math.max(0, Number(row.price) || 0);
+        const rawOrig = Number(row.originalPrice);
+        const originalPrice = Number.isFinite(rawOrig) && rawOrig > price ? rawOrig : price;
+        const discountPercent =
+          originalPrice > price && originalPrice > 0
+            ? Math.min(95, Math.round(((originalPrice - price) / originalPrice) * 100))
+            : 0;
+        const safeId =
+          row.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || `pkg-${idx + 1}`;
+        return {
+          id: safeId,
+          label,
+          durationHours: Number(row.durationHours) || 24,
+          originalPrice,
+          discountedPrice: price,
+          discountPercent,
+        };
+      })
+      .filter((pkg) => pkg.label.length > 0 && pkg.discountedPrice >= 0);
+
+    if (cleanedPackages.length === 0) {
+      flash('Please add at least one package with a label and price.');
+      return;
+    }
+
+    const maxDiscount = Math.max(...cleanedPackages.map((p) => p.discountPercent));
+    const id =
+      editingProd.id ||
+      editingProd.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 32) ||
+      `prod-${Date.now()}`;
+
     const prod: Product = {
       id,
       name: editingProd.name.trim(),
@@ -198,31 +284,20 @@ export function AdminDashboardPage() {
       description: editingProd.description.trim() || 'Premium digital license package.',
       imageUrl: editingProd.imageUrl.trim(),
       imageStyle: editingProd.imageStyle,
-      badgeLabel: editingProd.discountPercent > 0 ? `${editingProd.discountPercent}% OFF` : undefined,
+      currency: editingProd.currency,
+      badgeLabel: maxDiscount > 0 ? `${maxDiscount}% OFF` : undefined,
       badgeTone: 'amber',
-      discountPercent: Number(editingProd.discountPercent) || 0,
+      discountPercent: maxDiscount,
       availability: editingProd.availability,
-      deliveryInfo: editingProd.deliveryInfo.trim(),
+      deliveryInfo: editingProd.deliveryInfo.trim() || 'Instant digital delivery',
       isPopular: editingProd.isPopular,
       isRecent: editingProd.isRecent,
-      packages: buildStandardPackages(Number(editingProd.baseDayPrice) || 0.5, Number(editingProd.discountPercent) || 0),
+      packages: cleanedPackages.slice(0, 20),
     };
     try {
       await upsertProduct(prod);
-      setEditingProd({
-        name: '',
-        category: categories[0]?.name || 'NON ROOT',
-        description: '',
-        imageUrl: '',
-        imageStyle: 'square',
-        baseDayPrice: 0.6,
-        discountPercent: 10,
-        availability: 'In Stock',
-        deliveryInfo: 'Instant digital license delivered to Order History',
-        isPopular: true,
-        isRecent: true,
-      });
-      flash(`Saved product "${prod.name}".`);
+      setEditingProd(createEmptyProductDraft());
+      flash(editingProd.id ? `Updated "${prod.name}".` : `Added "${prod.name}".`);
     } catch (err) {
       flash(err instanceof Error ? err.message : 'Failed to save product.');
     }
@@ -271,9 +346,9 @@ export function AdminDashboardPage() {
     e.preventDefault();
     if (!tutForm.title.trim()) return;
     const tut: Tutorial = {
-      id: `tut-${Date.now().toString(36)}`,
+      id: tutForm.id || `tut-${Date.now().toString(36)}`,
       title: tutForm.title.trim(),
-      category: tutForm.category.trim(),
+      category: tutForm.category.trim() || 'Getting Started',
       duration: tutForm.duration.trim(),
       description: tutForm.description.trim(),
       thumbnailUrl: tutForm.thumbnailUrl.trim(),
@@ -283,9 +358,13 @@ export function AdminDashboardPage() {
         .map((s) => s.trim())
         .filter(Boolean),
     };
-    await upsertTutorial(tut);
-    setTutForm({ title: '', category: 'Getting Started', duration: '3:00', description: '', thumbnailUrl: '', videoUrl: '', stepsText: '' });
-    flash('Tutorial published.');
+    try {
+      await upsertTutorial(tut);
+      setTutForm({ id: '', title: '', category: 'Getting Started', duration: '3:00', description: '', thumbnailUrl: '', videoUrl: '', stepsText: '' });
+      flash(tutForm.id ? 'Tutorial updated.' : 'Tutorial published.');
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Failed to save tutorial.');
+    }
   };
 
   const tabs: { id: AdminTab; label: string; icon: React.ElementType }[] = [
@@ -411,10 +490,22 @@ export function AdminDashboardPage() {
       {/* PRODUCTS */}
       {tab === 'products' && (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          <form onSubmit={handleProductSave} className="lg:col-span-5 ac-card rounded-3xl p-5 space-y-3 h-fit">
-            <h2 className="font-display text-base font-extrabold text-slate-900 dark:text-white">
-              {editingProd.id ? 'Edit Product' : 'Add Product'}
-            </h2>
+          <form onSubmit={handleProductSave} className="lg:col-span-6 ac-card rounded-3xl p-4 sm:p-5 space-y-3.5 h-fit">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-base font-extrabold text-slate-900 dark:text-white">
+                {editingProd.id ? 'Edit Product' : 'Add Product'}
+              </h2>
+              {editingProd.id && (
+                <button
+                  type="button"
+                  onClick={() => setEditingProd(createEmptyProductDraft())}
+                  className="text-xs font-bold text-slate-500 hover:text-slate-800 dark:hover:text-white"
+                >
+                  Cancel Edit
+                </button>
+              )}
+            </div>
+
             <input
               type="text"
               required
@@ -423,7 +514,8 @@ export function AdminDashboardPage() {
               onChange={(e) => setEditingProd((p) => ({ ...p, name: e.target.value }))}
               className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
             />
-            <div className="grid grid-cols-2 gap-2">
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               <select
                 value={editingProd.category}
                 onChange={(e) => setEditingProd((p) => ({ ...p, category: e.target.value }))}
@@ -441,43 +533,196 @@ export function AdminDashboardPage() {
                 <option value="square">Square Card</option>
                 <option value="wide">Wide Banner Card</option>
               </select>
+              <select
+                value={editingProd.availability}
+                onChange={(e) => setEditingProd((p) => ({ ...p, availability: e.target.value as Product['availability'] }))}
+                className="h-10 col-span-2 sm:col-span-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs font-semibold"
+              >
+                <option value="In Stock">In Stock</option>
+                <option value="Limited">Limited</option>
+                <option value="Out of Stock">Out of Stock</option>
+              </select>
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <label className="text-[10px] font-bold text-slate-500">1-Day Base ($)</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0.05"
-                  value={editingProd.baseDayPrice}
-                  onChange={(e) => setEditingProd((p) => ({ ...p, baseDayPrice: Number(e.target.value) }))}
-                  className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
-                />
-              </div>
-              <div>
-                <label className="text-[10px] font-bold text-slate-500">Discount %</label>
-                <input
-                  type="number"
-                  min="0"
-                  max="90"
-                  value={editingProd.discountPercent}
-                  onChange={(e) => setEditingProd((p) => ({ ...p, discountPercent: Number(e.target.value) }))}
-                  className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
-                />
-              </div>
-              <div>
-                <label className="text-[10px] font-bold text-slate-500">Status</label>
-                <select
-                  value={editingProd.availability}
-                  onChange={(e) => setEditingProd((p) => ({ ...p, availability: e.target.value as Product['availability'] }))}
-                  className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
-                >
-                  <option value="In Stock">In Stock</option>
-                  <option value="Limited">Limited</option>
-                  <option value="Out of Stock">Out of Stock</option>
-                </select>
+
+            {/* Currency Toggle: BDT (৳) or USD ($) */}
+            <div className="space-y-1.5">
+              <span className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                Currency (টাকা / ডলার)
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                {(['BDT', 'USD'] as ProductCurrency[]).map((cur) => {
+                  const active = editingProd.currency === cur;
+                  return (
+                    <button
+                      key={cur}
+                      type="button"
+                      onClick={() => setEditingProd((p) => ({ ...p, currency: cur }))}
+                      className={`h-10 rounded-xl border text-xs font-extrabold transition ${
+                        active
+                          ? 'border-blue-600 bg-blue-50 text-blue-700 dark:border-blue-400 dark:bg-blue-500/15 dark:text-blue-200'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {cur === 'BDT' ? '৳ BDT (Taka)' : '$ USD (Dollar)'}
+                    </button>
+                  );
+                })}
               </div>
             </div>
+
+            {/* Editable Packages & Price List */}
+            <div className="space-y-2.5 rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/50 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-slate-800 dark:text-white">
+                  Price List ({editingProd.packages.length}/20)
+                </span>
+                <span className="text-[10px] font-semibold text-slate-500">
+                  Original optional (shows % OFF)
+                </span>
+              </div>
+
+              <div className="space-y-2">
+                {editingProd.packages.map((pkg, idx) => (
+                  <div
+                    key={`${pkg.id}-${idx}`}
+                    className="grid grid-cols-12 gap-1.5 items-center rounded-xl bg-white dark:bg-[#131c31] border border-slate-200/80 dark:border-slate-700/80 p-2"
+                  >
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. 1 DAY / PERMANENT"
+                      value={pkg.label}
+                      onChange={(e) =>
+                        setEditingProd((p) => ({
+                          ...p,
+                          packages: p.packages.map((row, i) =>
+                            i === idx ? { ...row, label: e.target.value } : row
+                          ),
+                        }))
+                      }
+                      className="col-span-5 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2 text-[11px] font-bold"
+                    />
+                    <div className="relative col-span-3">
+                      <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400">
+                        {currencySymbol(editingProd.currency)}
+                      </span>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        required
+                        placeholder="Price"
+                        aria-label="Selling price"
+                        value={pkg.price}
+                        onChange={(e) =>
+                          setEditingProd((p) => ({
+                            ...p,
+                            packages: p.packages.map((row, i) =>
+                              i === idx ? { ...row, price: e.target.value } : row
+                            ),
+                          }))
+                        }
+                        className="h-8 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 pl-5 pr-1.5 text-[11px] font-bold tabular-nums"
+                      />
+                    </div>
+                    <div className="relative col-span-3">
+                      <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">
+                        {currencySymbol(editingProd.currency)}
+                      </span>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        placeholder="Old"
+                        aria-label="Original price (optional)"
+                        value={pkg.originalPrice}
+                        onChange={(e) =>
+                          setEditingProd((p) => ({
+                            ...p,
+                            packages: p.packages.map((row, i) =>
+                              i === idx ? { ...row, originalPrice: e.target.value } : row
+                            ),
+                          }))
+                        }
+                        className="h-8 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 pl-5 pr-1.5 text-[11px] text-slate-500 tabular-nums"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={editingProd.packages.length <= 1}
+                      onClick={() =>
+                        setEditingProd((p) => ({
+                          ...p,
+                          packages: p.packages.filter((_, i) => i !== idx),
+                        }))
+                      }
+                      aria-label="Remove package"
+                      className="col-span-1 flex h-8 items-center justify-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/15 disabled:opacity-30"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              {/* Quick-Add Preset Buttons */}
+              {editingProd.packages.length < 20 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {PACKAGE_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() =>
+                        setEditingProd((p) => ({
+                          ...p,
+                          packages:
+                            p.packages.length >= 20
+                              ? p.packages
+                              : [
+                                  ...p.packages,
+                                  {
+                                    id: `${preset.id}-${Date.now().toString(36).slice(-3)}`,
+                                    label: preset.label,
+                                    durationHours: preset.durationHours,
+                                    price: '',
+                                    originalPrice: '',
+                                  },
+                                ],
+                        }))
+                      }
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1 text-[10px] font-bold text-slate-700 dark:text-slate-200 hover:border-blue-500 transition"
+                    >
+                      + {preset.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditingProd((p) => ({
+                        ...p,
+                        packages:
+                          p.packages.length >= 20
+                            ? p.packages
+                            : [
+                                ...p.packages,
+                                {
+                                  id: `custom-${Date.now().toString(36).slice(-4)}`,
+                                  label: '',
+                                  durationHours: 24,
+                                  price: '',
+                                  originalPrice: '',
+                                },
+                              ],
+                      }))
+                    }
+                    className="rounded-lg border border-blue-300 dark:border-blue-500/40 bg-blue-50 dark:bg-blue-500/15 px-2 py-1 text-[10px] font-bold text-blue-700 dark:text-blue-200"
+                  >
+                    + Custom
+                  </button>
+                </div>
+              )}
+            </div>
+
             <ImageUploadField
               label="Product Image"
               value={editingProd.imageUrl}
@@ -487,6 +732,7 @@ export function AdminDashboardPage() {
               aspect={editingProd.imageStyle}
               placeholder="Image URL (optional — auto emblem fallback if blank)"
             />
+
             <textarea
               rows={2}
               placeholder="Product description"
@@ -494,6 +740,15 @@ export function AdminDashboardPage() {
               onChange={(e) => setEditingProd((p) => ({ ...p, description: e.target.value }))}
               className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-xs"
             />
+
+            <input
+              type="text"
+              placeholder="Delivery note (e.g. Instant digital delivery)"
+              value={editingProd.deliveryInfo}
+              onChange={(e) => setEditingProd((p) => ({ ...p, deliveryInfo: e.target.value }))}
+              className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+            />
+
             <div className="flex items-center gap-4 text-xs font-semibold">
               <label className="inline-flex items-center gap-1.5">
                 <input
@@ -518,63 +773,66 @@ export function AdminDashboardPage() {
             </button>
           </form>
 
-          <div className="lg:col-span-7 space-y-2.5">
-            {products.map((p) => (
-              <div key={p.id} className="ac-card flex items-center justify-between gap-3 rounded-2xl p-3.5">
-                <div className="flex items-center gap-3 min-w-0">
-                  {p.imageUrl ? (
-                    <img
-                      src={p.imageUrl.startsWith('/src/assets/') ? `.${p.imageUrl}` : p.imageUrl}
-                      alt={p.name}
-                      referrerPolicy="no-referrer"
-                      className="h-11 w-11 shrink-0 rounded-xl object-cover bg-slate-900 border border-slate-200 dark:border-slate-700"
-                    />
-                  ) : (
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400">
-                      <Package className="h-4 w-4" />
+          <div className="lg:col-span-6 space-y-2.5">
+            {products.map((p) => {
+              const minPrice = p.packages.length > 0 ? Math.min(...p.packages.map((k) => k.discountedPrice)) : 0;
+              return (
+                <div key={p.id} className="ac-card flex items-center justify-between gap-3 rounded-2xl p-3.5">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {p.imageUrl ? (
+                      <img
+                        src={p.imageUrl.startsWith('/src/assets/') ? `.${p.imageUrl}` : p.imageUrl}
+                        alt={p.name}
+                        referrerPolicy="no-referrer"
+                        className="h-11 w-11 shrink-0 rounded-xl object-cover bg-slate-900 border border-slate-200 dark:border-slate-700"
+                      />
+                    ) : (
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400">
+                        <Package className="h-4 w-4" />
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <p className="font-display text-sm font-extrabold text-slate-900 dark:text-white truncate">{p.name}</p>
+                      <p className="text-xs text-slate-500">
+                        {p.category} · From {formatMoney(minPrice, p.currency)} · {p.packages.length} plans
+                      </p>
                     </div>
-                  )}
-                  <div className="min-w-0">
-                    <p className="font-display text-sm font-extrabold text-slate-900 dark:text-white truncate">{p.name}</p>
-                    <p className="text-xs text-slate-500">
-                      {p.category} · {p.discountPercent}% OFF · {p.availability}
-                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingProd({
+                          id: p.id,
+                          name: p.name,
+                          category: p.category,
+                          description: p.description,
+                          imageUrl: p.imageUrl,
+                          imageStyle: p.imageStyle,
+                          currency: p.currency || 'USD',
+                          availability: p.availability,
+                          deliveryInfo: p.deliveryInfo,
+                          isPopular: p.isPopular,
+                          isRecent: p.isRecent,
+                          packages: p.packages.length > 0 ? packagesToRows(p.packages) : createDefaultPackageRows(),
+                        })
+                      }
+                      className="h-8 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 text-xs font-bold"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteProduct(p.id).then(() => flash('Product deleted.'))}
+                      aria-label="Delete product"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg bg-red-50 dark:bg-red-500/15 text-red-600"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setEditingProd({
-                        id: p.id,
-                        name: p.name,
-                        category: p.category,
-                        description: p.description,
-                        imageUrl: p.imageUrl,
-                        imageStyle: p.imageStyle,
-                        baseDayPrice: p.packages.find((k) => k.id === '1d')?.originalPrice || 0.6,
-                        discountPercent: p.discountPercent,
-                        availability: p.availability,
-                        deliveryInfo: p.deliveryInfo,
-                        isPopular: p.isPopular,
-                        isRecent: p.isRecent,
-                      })
-                    }
-                    className="h-8 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 text-xs font-bold"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => deleteProduct(p.id).then(() => flash('Product deleted.'))}
-                    aria-label="Delete product"
-                    className="flex h-8 w-8 items-center justify-center rounded-lg bg-red-50 dark:bg-red-500/15 text-red-600"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -718,6 +976,22 @@ export function AdminDashboardPage() {
       {tab === 'banners' && (
         <div className="space-y-4">
           <form onSubmit={handleAddBanner} className="ac-card rounded-3xl p-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="sm:col-span-2 flex items-center justify-between gap-2">
+              <h2 className="font-display text-base font-extrabold text-slate-900 dark:text-white">
+                {bannerForm.id ? 'Edit Banner' : 'Add Banner'}
+              </h2>
+              {bannerForm.id && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setBannerForm({ id: '', title: '', subtitle: '', imageUrl: '', ctaText: 'Browse Catalog', ctaLink: '/#catalog', sortOrder: banners.length + 1, active: true })
+                  }
+                  className="text-xs font-bold text-slate-500 hover:text-slate-800 dark:hover:text-white"
+                >
+                  Cancel Edit
+                </button>
+              )}
+            </div>
             <input
               type="text"
               required
@@ -729,10 +1003,42 @@ export function AdminDashboardPage() {
             <input
               type="text"
               placeholder="Subtitle"
-              value={bannerForm.subtitle}
+              value={bannerForm.subtitle || ''}
               onChange={(e) => setBannerForm((b) => ({ ...b, subtitle: e.target.value }))}
               className="h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
             />
+            <input
+              type="text"
+              placeholder="Button Text (e.g. Browse Catalog)"
+              value={bannerForm.ctaText || ''}
+              onChange={(e) => setBannerForm((b) => ({ ...b, ctaText: e.target.value }))}
+              className="h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="text"
+                placeholder="Button Link (e.g. /categories)"
+                value={bannerForm.ctaLink || ''}
+                onChange={(e) => setBannerForm((b) => ({ ...b, ctaLink: e.target.value }))}
+                className="h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+              />
+              <input
+                type="number"
+                min={1}
+                placeholder="Order"
+                value={bannerForm.sortOrder}
+                onChange={(e) => setBannerForm((b) => ({ ...b, sortOrder: Number(e.target.value) || 1 }))}
+                className="h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+              />
+            </div>
+            <label className="sm:col-span-2 inline-flex items-center gap-2 text-xs font-semibold">
+              <input
+                type="checkbox"
+                checked={bannerForm.active}
+                onChange={(e) => setBannerForm((b) => ({ ...b, active: e.target.checked }))}
+              />
+              Active (show on Home page)
+            </label>
             <div className="sm:col-span-2">
               <ImageUploadField
                 label="Banner Image"
@@ -746,7 +1052,7 @@ export function AdminDashboardPage() {
               />
             </div>
             <button type="submit" className="h-10 rounded-xl ac-btn-gradient text-xs font-bold text-white sm:col-span-2">
-              Save Banner
+              {bannerForm.id ? 'Update Banner' : 'Save Banner'}
             </button>
           </form>
 
@@ -754,15 +1060,28 @@ export function AdminDashboardPage() {
             {banners.map((b) => (
               <div key={b.id} className="ac-card overflow-hidden rounded-2xl">
                 <img src={b.imageUrl.startsWith('/src/assets/') ? `.${b.imageUrl}` : b.imageUrl} alt={b.title} referrerPolicy="no-referrer" className="h-32 w-full object-cover" />
-                <div className="p-3 flex items-center justify-between">
-                  <p className="font-bold text-sm truncate">{b.title}</p>
-                  <button
-                    type="button"
-                    onClick={() => deleteBanner(b.id).then(() => flash('Banner deleted.'))}
-                    className="h-8 w-8 flex items-center justify-center rounded-lg bg-red-50 dark:bg-red-500/15 text-red-600"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                <div className="p-3 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-bold text-sm truncate">{b.title}</p>
+                    <p className="text-[11px] text-slate-500">Order {b.sortOrder} · {b.active ? 'Active' : 'Hidden'}</p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setBannerForm({ ...b })}
+                      className="h-8 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 text-xs font-bold"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteBanner(b.id).then(() => flash('Banner deleted.'))}
+                      aria-label="Delete banner"
+                      className="h-8 w-8 flex items-center justify-center rounded-lg bg-red-50 dark:bg-red-500/15 text-red-600"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
@@ -774,7 +1093,23 @@ export function AdminDashboardPage() {
       {tab === 'tutorials' && (
         <div className="space-y-4">
           <form onSubmit={handleAddTutorial} className="ac-card rounded-3xl p-5 space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-base font-extrabold text-slate-900 dark:text-white">
+                {tutForm.id ? 'Edit Tutorial' : 'Add Tutorial'}
+              </h2>
+              {tutForm.id && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTutForm({ id: '', title: '', category: 'Getting Started', duration: '3:00', description: '', thumbnailUrl: '', videoUrl: '', stepsText: '' })
+                  }
+                  className="text-xs font-bold text-slate-500 hover:text-slate-800 dark:hover:text-white"
+                >
+                  Cancel Edit
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
               <input
                 type="text"
                 required
@@ -782,6 +1117,13 @@ export function AdminDashboardPage() {
                 value={tutForm.title}
                 onChange={(e) => setTutForm((f) => ({ ...f, title: e.target.value }))}
                 className="h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs sm:col-span-2"
+              />
+              <input
+                type="text"
+                placeholder="Category"
+                value={tutForm.category}
+                onChange={(e) => setTutForm((f) => ({ ...f, category: e.target.value }))}
+                className="h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
               />
               <input
                 type="text"
@@ -822,24 +1164,45 @@ export function AdminDashboardPage() {
               className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-xs"
             />
             <button type="submit" className="h-10 w-full rounded-xl ac-btn-gradient text-xs font-bold text-white">
-              Publish Tutorial
+              {tutForm.id ? 'Update Tutorial' : 'Publish Tutorial'}
             </button>
           </form>
 
           <div className="space-y-2">
             {tutorials.map((t) => (
-              <div key={t.id} className="ac-card flex items-center justify-between rounded-2xl p-3.5">
+              <div key={t.id} className="ac-card flex items-center justify-between gap-2 rounded-2xl p-3.5">
                 <div className="min-w-0">
                   <p className="font-bold text-sm truncate">{t.title}</p>
                   <p className="text-xs text-slate-500">{t.category} · {t.steps.length} steps</p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => deleteTutorial(t.id).then(() => flash('Tutorial removed.'))}
-                  className="h-8 w-8 flex items-center justify-center rounded-lg bg-red-50 dark:bg-red-500/15 text-red-600"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTutForm({
+                        id: t.id,
+                        title: t.title,
+                        category: t.category,
+                        duration: t.duration || '',
+                        description: t.description,
+                        thumbnailUrl: t.thumbnailUrl || '',
+                        videoUrl: t.videoUrl || '',
+                        stepsText: t.steps.join('\n'),
+                      })
+                    }
+                    className="h-8 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 text-xs font-bold"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteTutorial(t.id).then(() => flash('Tutorial removed.'))}
+                    aria-label="Delete tutorial"
+                    className="h-8 w-8 flex items-center justify-center rounded-lg bg-red-50 dark:bg-red-500/15 text-red-600"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -879,73 +1242,225 @@ export function AdminDashboardPage() {
 
       {/* WEBSITE SETTINGS & ANNOUNCEMENTS */}
       {tab === 'settings' && (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              await updateSettings(settingsDraft);
-              flash('Website settings saved.');
+              setSavingSettings(true);
+              try {
+                const payload: SiteSettings = {
+                  ...settingsDraft,
+                  siteName: settingsDraft.siteName.trim().slice(0, 48) || 'ADMIN CHEATS',
+                  tagline: (settingsDraft.tagline || '').trim().slice(0, 120),
+                  domainLabel: (settingsDraft.domainLabel || '').trim().slice(0, 80),
+                  logoUrl: (settingsDraft.logoUrl || '').trim(),
+                  announcement: (settingsDraft.announcement || '').trim().slice(0, 400),
+                  footerDescription: (settingsDraft.footerDescription || '').trim().slice(0, 400),
+                  copyrightText: (settingsDraft.copyrightText || '').trim().slice(0, 140),
+                  searchPlaceholder: (settingsDraft.searchPlaceholder || '').trim().slice(0, 120),
+                  earnDiamondsPerDollar: Number(settingsDraft.earnDiamondsPerDollar) || 0,
+                  redeemRateDiamonds: Math.max(1, Number(settingsDraft.redeemRateDiamonds) || 1),
+                };
+                await updateSettings(payload);
+                flash('All website settings saved!');
+              } catch (err) {
+                flash(err instanceof Error ? err.message : 'Failed to save settings.');
+              } finally {
+                setSavingSettings(false);
+              }
             }}
-            className="ac-card rounded-3xl p-5 space-y-3"
+            className="lg:col-span-8 ac-card rounded-3xl p-5 space-y-5"
           >
-            <h2 className="font-display text-base font-extrabold">Website & Reward Settings</h2>
-            <input
-              type="text"
-              value={settingsDraft.siteName}
-              onChange={(e) => setSettingsDraft((s) => ({ ...s, siteName: e.target.value }))}
-              placeholder="Website Name"
-              className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
-            />
-            <input
-              type="text"
-              value={settingsDraft.logoUrl || ''}
-              onChange={(e) => setSettingsDraft((s) => ({ ...s, logoUrl: e.target.value }))}
-              placeholder="Custom Logo URL (optional)"
-              className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
-            />
-            <div className="grid grid-cols-2 gap-2">
+            {/* Brand & Logo */}
+            <div className="space-y-3">
+              <h2 className="font-display text-base font-extrabold text-slate-900 dark:text-white">
+                Brand, Logo & Footer
+              </h2>
+              <ImageUploadField
+                label="Website Logo (Header & Footer)"
+                value={settingsDraft.logoUrl || ''}
+                onChange={(url) => setSettingsDraft((s) => ({ ...s, logoUrl: url }))}
+                folder="logos"
+                maxDim={320}
+                aspect="square"
+                placeholder="Or paste logo image URL"
+              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-500 mb-1">Website Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={settingsDraft.siteName}
+                    onChange={(e) => setSettingsDraft((s) => ({ ...s, siteName: e.target.value }))}
+                    placeholder="ADMIN CHEATS"
+                    className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-500 mb-1">Domain / Website Text</label>
+                  <input
+                    type="text"
+                    value={settingsDraft.domainLabel}
+                    onChange={(e) => setSettingsDraft((s) => ({ ...s, domainLabel: e.target.value }))}
+                    placeholder="admincheats.store"
+                    className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                  />
+                </div>
+              </div>
               <div>
-                <label className="text-[10px] font-bold text-slate-500">Earn Diamonds / $1</label>
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">Tagline (under logo in Footer)</label>
                 <input
-                  type="number"
-                  value={settingsDraft.earnDiamondsPerDollar}
-                  onChange={(e) => setSettingsDraft((s) => ({ ...s, earnDiamondsPerDollar: Number(e.target.value) }))}
-                  className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+                  type="text"
+                  value={settingsDraft.tagline}
+                  onChange={(e) => setSettingsDraft((s) => ({ ...s, tagline: e.target.value }))}
+                  placeholder="Gaming & digital products marketplace"
+                  className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
                 />
               </div>
               <div>
-                <label className="text-[10px] font-bold text-slate-500">Redeem Diamonds</label>
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">Footer Description</label>
+                <textarea
+                  rows={2}
+                  value={settingsDraft.footerDescription || ''}
+                  onChange={(e) => setSettingsDraft((s) => ({ ...s, footerDescription: e.target.value }))}
+                  placeholder="Choose a gaming product or digital license..."
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">Copyright Line (optional)</label>
                 <input
-                  type="number"
-                  value={settingsDraft.redeemRateDiamonds}
-                  onChange={(e) => setSettingsDraft((s) => ({ ...s, redeemRateDiamonds: Number(e.target.value) }))}
-                  className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+                  type="text"
+                  value={settingsDraft.copyrightText || ''}
+                  onChange={(e) => setSettingsDraft((s) => ({ ...s, copyrightText: e.target.value }))}
+                  placeholder={`© ${new Date().getFullYear()} ${settingsDraft.siteName || 'ADMIN CHEATS'}. All rights reserved.`}
+                  className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
                 />
               </div>
             </div>
-            <input
-              type="text"
-              value={settingsDraft.whatsappUrl || ''}
-              onChange={(e) => setSettingsDraft((s) => ({ ...s, whatsappUrl: e.target.value }))}
-              placeholder="WhatsApp URL"
-              className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
-            />
-            <input
-              type="text"
-              value={settingsDraft.telegramUrl || ''}
-              onChange={(e) => setSettingsDraft((s) => ({ ...s, telegramUrl: e.target.value }))}
-              placeholder="Telegram URL"
-              className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
-            />
-            <input
-              type="text"
-              value={settingsDraft.discordUrl || ''}
-              onChange={(e) => setSettingsDraft((s) => ({ ...s, discordUrl: e.target.value }))}
-              placeholder="Discord URL"
-              className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
-            />
-            <button type="submit" className="h-10 w-full rounded-xl ac-btn-gradient text-xs font-bold text-white">
-              Save Settings
+
+            {/* Home Page Texts */}
+            <div className="space-y-3 border-t border-slate-100 dark:border-slate-800 pt-4">
+              <h3 className="font-display text-sm font-extrabold text-slate-900 dark:text-white">
+                Home Page Text
+              </h3>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                  Top Announcement Banner (leave blank to hide)
+                </label>
+                <input
+                  type="text"
+                  value={settingsDraft.announcement || ''}
+                  onChange={(e) => setSettingsDraft((s) => ({ ...s, announcement: e.target.value }))}
+                  placeholder="Special offer or welcome message..."
+                  className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">Search Bar Placeholder</label>
+                <input
+                  type="text"
+                  value={settingsDraft.searchPlaceholder || ''}
+                  onChange={(e) => setSettingsDraft((s) => ({ ...s, searchPlaceholder: e.target.value }))}
+                  placeholder="Search gaming tools, packages, or categories..."
+                  className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                />
+              </div>
+            </div>
+
+            {/* Social Media & Contact Links */}
+            <div className="space-y-3 border-t border-slate-100 dark:border-slate-800 pt-4">
+              <div>
+                <h3 className="font-display text-sm font-extrabold text-slate-900 dark:text-white">
+                  Social Media & Contact Links
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Leave any link blank to hide that card on the website.
+                </p>
+              </div>
+
+              {[
+                { label: 'Instagram', urlKey: 'instagramUrl', subKey: 'instagramSub', urlPlaceholder: 'https://instagram.com/...', subPlaceholder: 'Visit our profile' },
+                { label: 'Telegram', urlKey: 'telegramUrl', subKey: 'telegramSub', urlPlaceholder: 'https://t.me/...', subPlaceholder: 'Join our channel' },
+                { label: 'WhatsApp', urlKey: 'whatsappUrl', subKey: 'whatsappSub', urlPlaceholder: 'https://wa.me/...', subPlaceholder: 'Chat with support' },
+                { label: 'Discord', urlKey: 'discordUrl', subKey: 'discordSub', urlPlaceholder: 'https://discord.gg/...', subPlaceholder: 'Join our community' },
+                { label: 'YouTube', urlKey: 'youtubeUrl', subKey: 'youtubeSub', urlPlaceholder: 'https://youtube.com/...', subPlaceholder: 'Watch tutorials' },
+                { label: 'Support Email', urlKey: 'supportEmail', subKey: 'emailSub', urlPlaceholder: 'support@yourdomain.com', subPlaceholder: 'Send us a message' },
+              ].map((item) => (
+                <div key={item.urlKey} className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-500 mb-1">{item.label} Link</label>
+                    <input
+                      type="text"
+                      value={(settingsDraft[item.urlKey as keyof SiteSettings] as string) || ''}
+                      onChange={(e) => setSettingsDraft((s) => ({ ...s, [item.urlKey]: e.target.value }))}
+                      placeholder={item.urlPlaceholder}
+                      className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-500 mb-1">{item.label} Subtitle</label>
+                    <input
+                      type="text"
+                      value={(settingsDraft[item.subKey as keyof SiteSettings] as string) || ''}
+                      onChange={(e) => setSettingsDraft((s) => ({ ...s, [item.subKey]: e.target.value }))}
+                      placeholder={item.subPlaceholder}
+                      className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                    />
+                  </div>
+                </div>
+              ))}
+
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">Facebook Link (Footer)</label>
+                <input
+                  type="text"
+                  value={settingsDraft.facebookUrl || ''}
+                  onChange={(e) => setSettingsDraft((s) => ({ ...s, facebookUrl: e.target.value }))}
+                  placeholder="https://facebook.com/..."
+                  className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                />
+              </div>
+            </div>
+
+            {/* Reward Settings */}
+            <div className="space-y-2.5 border-t border-slate-100 dark:border-slate-800 pt-4">
+              <h3 className="font-display text-sm font-extrabold text-slate-900 dark:text-white">
+                Diamond Reward Settings
+              </h3>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500">Earn Diamonds / $1</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={1000}
+                    value={settingsDraft.earnDiamondsPerDollar}
+                    onChange={(e) => setSettingsDraft((s) => ({ ...s, earnDiamondsPerDollar: Number(e.target.value) }))}
+                    className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500">Redeem Diamonds</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10000}
+                    value={settingsDraft.redeemRateDiamonds}
+                    onChange={(e) => setSettingsDraft((s) => ({ ...s, redeemRateDiamonds: Number(e.target.value) }))}
+                    className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingSettings}
+              className="h-11 w-full rounded-xl ac-btn-gradient text-xs font-bold text-white disabled:opacity-60"
+            >
+              {savingSettings ? 'Saving Settings...' : 'Save All Website Settings'}
             </button>
           </form>
 
@@ -953,14 +1468,21 @@ export function AdminDashboardPage() {
             onSubmit={async (e) => {
               e.preventDefault();
               if (!annTitle.trim() || !annMessage.trim()) return;
-              await publishAnnouncement(annTitle, annMessage);
-              setAnnTitle('');
-              setAnnMessage('');
-              flash('Announcement broadcast to all users.');
+              try {
+                await publishAnnouncement(annTitle, annMessage);
+                setAnnTitle('');
+                setAnnMessage('');
+                flash('Announcement broadcast to all users.');
+              } catch (err) {
+                flash(err instanceof Error ? err.message : 'Failed to publish announcement.');
+              }
             }}
-            className="ac-card rounded-3xl p-5 space-y-3 h-fit"
+            className="lg:col-span-4 ac-card rounded-3xl p-5 space-y-3 h-fit"
           >
             <h2 className="font-display text-base font-extrabold">Publish Announcement</h2>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Sends a notification to all users and updates the top announcement banner.
+            </p>
             <input
               type="text"
               required

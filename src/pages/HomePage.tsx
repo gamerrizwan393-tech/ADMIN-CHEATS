@@ -55,16 +55,23 @@ export function HomePage() {
   }, [categories, filteredProducts, searchQuery, selectedCategory]);
 
   const socialCards = [
-    { name: 'Instagram', sub: 'Visit our profile', href: settings.instagramUrl || 'https://instagram.com', color: 'text-pink-500 bg-pink-50 dark:bg-pink-500/15', icon: Sparkles },
-    { name: 'Telegram', sub: 'Join our channel', href: settings.telegramUrl || 'https://t.me', color: 'text-sky-500 bg-sky-50 dark:bg-sky-500/15', icon: Send },
-    { name: 'WhatsApp', sub: 'Chat with support', href: settings.whatsappUrl || 'https://whatsapp.com', color: 'text-emerald-500 bg-emerald-50 dark:bg-emerald-500/15', icon: MessageCircle },
-    { name: 'Discord', sub: 'Join our community', href: settings.discordUrl || 'https://discord.com', color: 'text-indigo-500 bg-indigo-50 dark:bg-indigo-500/15', icon: Star },
-    { name: 'YouTube', sub: 'Watch tutorials', href: settings.youtubeUrl || 'https://youtube.com', color: 'text-red-500 bg-red-50 dark:bg-red-500/15', icon: ArrowRight },
-    { name: 'Email', sub: 'Send us a message', href: `mailto:${settings.supportEmail || 'support@admincheats.store'}`, color: 'text-blue-500 bg-blue-50 dark:bg-blue-500/15', icon: Mail },
-  ];
+    { name: 'Instagram', sub: settings.instagramSub?.trim() || 'Visit our profile', href: settings.instagramUrl?.trim() || '', color: 'text-pink-500 bg-pink-50 dark:bg-pink-500/15', icon: Sparkles },
+    { name: 'Telegram', sub: settings.telegramSub?.trim() || 'Join our channel', href: settings.telegramUrl?.trim() || '', color: 'text-sky-500 bg-sky-50 dark:bg-sky-500/15', icon: Send },
+    { name: 'WhatsApp', sub: settings.whatsappSub?.trim() || 'Chat with support', href: settings.whatsappUrl?.trim() || '', color: 'text-emerald-500 bg-emerald-50 dark:bg-emerald-500/15', icon: MessageCircle },
+    { name: 'Discord', sub: settings.discordSub?.trim() || 'Join our community', href: settings.discordUrl?.trim() || '', color: 'text-indigo-500 bg-indigo-50 dark:bg-indigo-500/15', icon: Star },
+    { name: 'YouTube', sub: settings.youtubeSub?.trim() || 'Watch tutorials', href: settings.youtubeUrl?.trim() || '', color: 'text-red-500 bg-red-50 dark:bg-red-500/15', icon: ArrowRight },
+    { name: 'Email', sub: settings.emailSub?.trim() || 'Send us a message', href: settings.supportEmail?.trim() ? `mailto:${settings.supportEmail.trim()}` : '', color: 'text-blue-500 bg-blue-50 dark:bg-blue-500/15', icon: Mail },
+  ].filter((c) => Boolean(c.href));
 
   return (
     <div className="space-y-5 sm:space-y-6 animate-ac-fade">
+      {/* Editable Announcement Banner */}
+      {settings.announcement?.trim() && (
+        <div className="rounded-2xl border border-red-200/80 dark:border-red-500/30 bg-red-50/90 dark:bg-red-500/10 px-4 py-2.5 text-center text-xs sm:text-[13px] font-semibold text-[#b9091b] dark:text-red-200">
+          {settings.announcement}
+        </div>
+      )}
+
       {/* Hero Banner Slider */}
       <BannerSlider banners={banners} />
 
@@ -75,7 +82,7 @@ export function HomePage() {
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search gaming tools, packages, or categories..."
+          placeholder={settings.searchPlaceholder?.trim() || 'Search gaming tools, packages, or categories...'}
           aria-label="Search products"
           className="h-12 w-full rounded-2xl ac-card pl-11 pr-10 text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/60"
         />
@@ -156,31 +163,33 @@ export function HomePage() {
         </div>
       )}
 
-      {/* Community & Support Links Grid (Matches Screenshot 2) */}
-      <section className="pt-2">
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
-          {socialCards.map((item) => {
-            const Icon = item.icon;
-            return (
-              <a
-                key={item.name}
-                href={item.href}
-                target={item.href.startsWith('http') ? '_blank' : undefined}
-                rel={item.href.startsWith('http') ? 'noopener noreferrer' : undefined}
-                className="ac-card flex items-center gap-3 rounded-2xl p-3 sm:p-3.5 hover:-translate-y-0.5 transition"
-              >
-                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${item.color}`}>
-                  <Icon className="h-[18px] w-[18px]" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">{item.name}</p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{item.sub}</p>
-                </div>
-              </a>
-            );
-          })}
-        </div>
-      </section>
+      {/* Community & Support Links Grid */}
+      {socialCards.length > 0 && (
+        <section className="pt-2">
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
+            {socialCards.map((item) => {
+              const Icon = item.icon;
+              return (
+                <a
+                  key={item.name}
+                  href={item.href}
+                  target={item.href.startsWith('http') ? '_blank' : undefined}
+                  rel={item.href.startsWith('http') ? 'noopener noreferrer' : undefined}
+                  className="ac-card flex items-center gap-3 rounded-2xl p-3 sm:p-3.5 hover:-translate-y-0.5 transition"
+                >
+                  <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${item.color}`}>
+                    <Icon className="h-[18px] w-[18px]" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">{item.name}</p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{item.sub}</p>
+                  </div>
+                </a>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

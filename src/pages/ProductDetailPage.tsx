@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ContactChannelModal, getContactChannels } from '../components/ContactChannels';
 import { ProductArtwork } from '../components/ProductArtwork';
 import { useMarketplace } from '../hooks/useMarketplace';
+import { formatMoney } from '../utils/currency';
 
 export function ProductDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -100,6 +101,9 @@ export function ProductDetailPage() {
           <h2 className="font-display text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
             Price List
           </h2>
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            {product.currency === 'BDT' ? 'BDT (৳)' : 'USD ($)'}
+          </span>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
@@ -119,14 +123,14 @@ export function ProductDetailPage() {
                 )}
               </div>
 
-              <div className="mt-4 flex items-baseline justify-end gap-1.5 sm:gap-2 tabular-nums">
+              <div className="mt-4 flex flex-wrap items-baseline justify-end gap-x-1.5 gap-y-0.5 tabular-nums">
                 {pkg.originalPrice > pkg.discountedPrice && (
                   <span className="text-xs sm:text-sm font-semibold text-emerald-700/75 dark:text-emerald-400/70 line-through decoration-red-500/80">
-                    ${pkg.originalPrice.toFixed(2)}
+                    {formatMoney(pkg.originalPrice, product.currency)}
                   </span>
                 )}
                 <span className="font-display text-base sm:text-xl font-extrabold text-blue-700 dark:text-blue-400">
-                  ${pkg.discountedPrice.toFixed(2)}
+                  {formatMoney(pkg.discountedPrice, product.currency)}
                 </span>
               </div>
             </div>

@@ -1,9 +1,24 @@
-export function BrandEmblem({ size = 36, logoUrl }: { size?: number; logoUrl?: string }) {
-  if (logoUrl && logoUrl.startsWith('http')) {
+export function BrandEmblem({
+  size = 36,
+  logoUrl,
+  alt = 'Site logo',
+}: {
+  size?: number;
+  logoUrl?: string;
+  alt?: string;
+}) {
+  const validLogo =
+    logoUrl &&
+    (logoUrl.startsWith('http://') ||
+      logoUrl.startsWith('https://') ||
+      logoUrl.startsWith('data:image/') ||
+      logoUrl.startsWith('/src/assets/'));
+
+  if (validLogo && logoUrl) {
     return (
       <img
-        src={logoUrl}
-        alt="ADMIN CHEATS"
+        src={logoUrl.startsWith('/src/assets/') ? `.${logoUrl}` : logoUrl}
+        alt={alt}
         referrerPolicy="no-referrer"
         style={{ width: size, height: size }}
         className="rounded-full object-cover shadow-sm shrink-0 border border-red-500/30"
@@ -51,7 +66,7 @@ export function BrandLockup({ siteName = 'ADMIN CHEATS', logoUrl }: { siteName?:
 
   return (
     <span className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0">
-      <BrandEmblem size={34} logoUrl={logoUrl} />
+      <BrandEmblem size={34} logoUrl={logoUrl} alt={siteName} />
       <span className="font-display text-lg font-extrabold tracking-tight leading-none text-slate-900 dark:text-white">
         {last ? (
           <>

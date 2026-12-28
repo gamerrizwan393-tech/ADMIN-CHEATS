@@ -1,6 +1,7 @@
 import { ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { Product } from '../types';
+import { formatMoney } from '../utils/currency';
 import { ProductArtwork } from './ProductArtwork';
 
 function badgeStyle(tone?: Product['badgeTone']) {
@@ -49,7 +50,7 @@ export function ProductCard({ product }: { product: Product }) {
           {product.name}
         </h3>
         <p className="mt-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
-          {product.availability} · From ${lowestPrice.toFixed(2)}
+          {product.availability} · From {formatMoney(lowestPrice, product.currency)}
         </p>
 
         <div className="mt-2.5 w-full">

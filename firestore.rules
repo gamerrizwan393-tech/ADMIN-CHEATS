@@ -77,7 +77,7 @@ service cloud.firestore {
           'discountPercent', 'availability', 'deliveryInfo', 'isPopular', 'isRecent', 'packages'
         ])
         && data.keys().hasOnly([
-          'id', 'name', 'category', 'description', 'imageUrl', 'imageStyle',
+          'id', 'name', 'category', 'description', 'imageUrl', 'imageStyle', 'currency',
           'badgeLabel', 'badgeTone', 'discountPercent', 'availability',
           'deliveryInfo', 'isPopular', 'isRecent', 'packages', 'createdAt', 'updatedAt'
         ])
@@ -87,6 +87,7 @@ service cloud.firestore {
         && data.description is string && data.description.size() <= 1200
         && data.imageUrl is string && data.imageUrl.size() <= 350000
         && data.imageStyle in ['square', 'wide']
+        && (!('currency' in data) || (data.currency in ['USD', 'BDT']))
         && (!('badgeLabel' in data) || (data.badgeLabel is string && data.badgeLabel.size() <= 24))
         && (!('badgeTone' in data) || (data.badgeTone in ['amber', 'purple', 'red', 'blue']))
         && data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 95
@@ -94,7 +95,7 @@ service cloud.firestore {
         && data.deliveryInfo is string && data.deliveryInfo.size() <= 160
         && data.isPopular is bool
         && data.isRecent is bool
-        && data.packages is list && data.packages.size() > 0 && data.packages.size() <= 12 && data.packages[0] is map;
+        && data.packages is list && data.packages.size() > 0 && data.packages.size() <= 20 && data.packages[0] is map;
     }
 
     function isValidOrder(data) {
@@ -191,13 +192,20 @@ service cloud.firestore {
       return data.keys().hasAll(['siteName', 'tagline', 'domainLabel', 'earnDiamondsPerDollar', 'redeemRateDiamonds'])
         && data.keys().hasOnly([
           'siteName', 'tagline', 'domainLabel', 'logoUrl', 'accentColor', 'announcement',
+          'footerDescription', 'copyrightText', 'searchPlaceholder',
           'earnDiamondsPerDollar', 'redeemRateDiamonds', 'redeemValueUsd',
-          'whatsappUrl', 'telegramUrl', 'discordUrl', 'instagramUrl',
-          'youtubeUrl', 'facebookUrl', 'supportEmail'
+          'whatsappUrl', 'whatsappSub', 'telegramUrl', 'telegramSub',
+          'discordUrl', 'discordSub', 'instagramUrl', 'instagramSub',
+          'youtubeUrl', 'youtubeSub', 'facebookUrl', 'supportEmail', 'emailSub'
         ])
         && data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 48
         && data.tagline is string && data.tagline.size() <= 120
         && data.domainLabel is string && data.domainLabel.size() <= 80
+        && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 350000))
+        && (!('announcement' in data) || (data.announcement is string && data.announcement.size() <= 400))
+        && (!('footerDescription' in data) || (data.footerDescription is string && data.footerDescription.size() <= 400))
+        && (!('copyrightText' in data) || (data.copyrightText is string && data.copyrightText.size() <= 140))
+        && (!('searchPlaceholder' in data) || (data.searchPlaceholder is string && data.searchPlaceholder.size() <= 120))
         && data.earnDiamondsPerDollar is number && data.earnDiamondsPerDollar >= 0 && data.earnDiamondsPerDollar <= 1000
         && data.redeemRateDiamonds is number && data.redeemRateDiamonds >= 1 && data.redeemRateDiamonds <= 10000;
     }
