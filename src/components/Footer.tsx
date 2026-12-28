@@ -66,18 +66,18 @@ export function Footer() {
           {/* Explore Column */}
           <div className="md:col-span-3">
             <h4 className="font-display text-xs font-extrabold tracking-wider text-slate-900 dark:text-white uppercase">
-              Explore
+              {settings.footerExploreTitle?.trim() || 'Explore'}
             </h4>
             <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800/80">
               <li>
                 <Link to="/categories" className="flex items-center justify-between py-2.5 text-sm text-slate-600 dark:text-slate-300 hover:text-[#e11d2e] transition">
-                  <span>Browse Products</span>
+                  <span>{settings.footerBrowseLabel?.trim() || 'Browse Products'}</span>
                   <ChevronRight className="h-4 w-4 text-slate-400" />
                 </Link>
               </li>
               <li>
                 <Link to="/tutorial" className="flex items-center justify-between py-2.5 text-sm text-slate-600 dark:text-slate-300 hover:text-[#e11d2e] transition">
-                  <span>Guides & Tutorials</span>
+                  <span>{settings.footerTutorialsLabel?.trim() || 'Guides & Tutorials'}</span>
                   <ChevronRight className="h-4 w-4 text-slate-400" />
                 </Link>
               </li>
@@ -87,24 +87,24 @@ export function Footer() {
           {/* Your Account Column */}
           <div className="md:col-span-4">
             <h4 className="font-display text-xs font-extrabold tracking-wider text-slate-900 dark:text-white uppercase">
-              Your Account
+              {settings.footerAccountTitle?.trim() || 'Your Account'}
             </h4>
             <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800/80">
               <li>
                 <Link to="/account" className="flex items-center justify-between py-2.5 text-sm text-slate-600 dark:text-slate-300 hover:text-[#e11d2e] transition">
-                  <span>My Account</span>
+                  <span>{settings.footerAccountLabel?.trim() || 'My Account'}</span>
                   <ChevronRight className="h-4 w-4 text-slate-400" />
                 </Link>
               </li>
               <li>
                 <Link to="/history" className="flex items-center justify-between py-2.5 text-sm text-slate-600 dark:text-slate-300 hover:text-[#e11d2e] transition">
-                  <span>Order History</span>
+                  <span>{settings.footerOrdersLabel?.trim() || 'Order History'}</span>
                   <ChevronRight className="h-4 w-4 text-slate-400" />
                 </Link>
               </li>
               <li>
                 <Link to="/support" className="flex items-center justify-between py-2.5 text-sm text-slate-600 dark:text-slate-300 hover:text-[#e11d2e] transition">
-                  <span>Customer Support</span>
+                  <span>{settings.footerSupportLabel?.trim() || 'Customer Support'}</span>
                   <ChevronRight className="h-4 w-4 text-slate-400" />
                 </Link>
               </li>

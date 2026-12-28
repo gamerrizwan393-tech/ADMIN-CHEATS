@@ -66,7 +66,7 @@ export function HomePage() {
   return (
     <div className="space-y-5 sm:space-y-6 animate-ac-fade">
       {/* Editable Announcement Banner */}
-      {settings.announcement?.trim() && (
+      {settings.announcement?.trim() && !/earn\s+\d+\s+diamonds/i.test(settings.announcement) && (
         <div className="rounded-2xl border border-red-200/80 dark:border-red-500/30 bg-red-50/90 dark:bg-red-500/10 px-4 py-2.5 text-center text-xs sm:text-[13px] font-semibold text-[#b9091b] dark:text-red-200">
           {settings.announcement}
         </div>
@@ -122,7 +122,14 @@ export function HomePage() {
       </div>
 
       {/* Product Marketplace Grid Sections */}
-      {filteredProducts.length === 0 ? (
+      {products.length === 0 && !searchQuery.trim() ? (
+        <div className="ac-card rounded-3xl p-10 text-center">
+          <p className="font-display text-lg font-bold text-slate-900 dark:text-white">No products added yet</p>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            New products will appear here as soon as they are published.
+          </p>
+        </div>
+      ) : filteredProducts.length === 0 ? (
         <div className="ac-card rounded-3xl p-10 text-center">
           <p className="font-display text-lg font-bold text-slate-900 dark:text-white">No products match your search</p>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">

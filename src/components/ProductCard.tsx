@@ -1,7 +1,9 @@
 import { ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../hooks/useAuth';
+import { useMarketplace } from '../hooks/useMarketplace';
 import type { Product } from '../types';
-import { formatMoney } from '../utils/currency';
+import { applyDiscount, effectiveExtraDiscount, formatMoney } from '../utils/currency';
 import { ProductArtwork } from './ProductArtwork';
 
 function badgeStyle(tone?: Product['badgeTone']) {
@@ -18,12 +20,26 @@ function badgeStyle(tone?: Product['badgeTone']) {
 }
 
 export function ProductCard({ product }: { product: Product }) {
+  const { profile } = useAuth();
+  const { settings } = useMarketplace();
   const isWide = product.imageStyle === 'wide';
-  const badgeText = product.badgeLabel || (product.discountPercent > 0 ? `${product.discountPercent}% OFF` : '');
-  const lowestPrice =
+
+  const userPct = Number(profile?.discountPercent) || 0;
+  const globalPct = Number(settings.globalDiscountPercent) || 0;
+  const extraDiscount = effectiveExtraDiscount(userPct, globalPct);
+
+  const badgeText =
+    extraDiscount > 0
+      ? userPct >= globalPct && userPct > 0
+        ? `VIP ${extraDiscount}% OFF`
+        : `${extraDiscount}% OFF`
+      : product.badgeLabel || (product.discountPercent > 0 ? `${product.discountPercent}% OFF` : '');
+
+  const rawLowestPrice =
     product.packages.length > 0
       ? Math.min(...product.packages.map((p) => p.discountedPrice))
       : 0;
+  const finalLowestPrice = extraDiscount > 0 ? applyDiscount(rawLowestPrice, extraDiscount) : rawLowestPrice;
 
   return (
     <Link
@@ -38,7 +54,9 @@ export function ProductCard({ product }: { product: Product }) {
         />
         {badgeText && (
           <span
-            className={`absolute left-2 top-2 rounded-full px-2.5 py-0.5 text-[10px] sm:text-[11px] font-bold tracking-wide leading-tight ${badgeStyle(product.badgeTone)}`}
+            className={`absolute left-2 top-2 rounded-full px-2.5 py-0.5 text-[10px] sm:text-[11px] font-bold tracking-wide leading-tight ${
+              extraDiscount > 0 ? 'bg-gradient-to-r from-red-600 to-rose-500 text-white shadow-sm' : badgeStyle(product.badgeTone)
+            }`}
           >
             {badgeText}
           </span>
@@ -50,7 +68,15 @@ export function ProductCard({ product }: { product: Product }) {
           {product.name}
         </h3>
         <p className="mt-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
-          {product.availability} · From {formatMoney(lowestPrice, product.currency)}
+          {product.availability} · From{' '}
+          {extraDiscount > 0 && rawLowestPrice > finalLowestPrice ? (
+            <>
+              <span className="line-through opacity-65 mr-1">{formatMoney(rawLowestPrice, product.currency)}</span>
+              <span className="font-bold text-blue-600 dark:text-blue-400">{formatMoney(finalLowestPrice, product.currency)}</span>
+            </>
+          ) : (
+            formatMoney(finalLowestPrice, product.currency)
+          )}
         </p>
 
         <div className="mt-2.5 w-full">

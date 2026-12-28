@@ -53,7 +53,17 @@ export function handleFirestoreError(
 }
 
 export function getFriendlyErrorMessage(err: unknown): string {
-  const raw = err instanceof Error ? err.message : String(err);
+  let raw = err instanceof Error ? err.message : String(err);
+  let pathNote = '';
+  try {
+    const parsed = JSON.parse(raw) as { error?: string; path?: string | null };
+    if (parsed && typeof parsed.error === 'string') {
+      raw = parsed.error;
+      if (parsed.path) pathNote = ` (${parsed.path})`;
+    }
+  } catch {
+    // not JSON
+  }
   if (raw.includes('email-already-in-use')) return 'An account with this email already exists.';
   if (raw.includes('invalid-credential') || raw.includes('wrong-password') || raw.includes('user-not-found')) {
     return 'Incorrect email or password. Please try again.';
@@ -79,7 +89,10 @@ export function getFriendlyErrorMessage(err: unknown): string {
     return 'Daily database quota exceeded. Quota resets at midnight Pacific time.';
   }
   if (raw.includes('Missing or insufficient permissions') || raw.includes('permission-denied')) {
-    return 'You do not have permission to perform this action.';
+    return `Permission denied${pathNote}. Make sure you are signed in with a verified Admin email.`;
   }
-  return raw.length > 160 ? 'Something went wrong. Please try again.' : raw;
+  if (raw.includes('unavailable') || raw.includes('offline')) {
+    return 'Could not connect to database. Please check your internet connection and try again.';
+  }
+  return raw.length > 180 ? `${raw.slice(0, 177)}...` : raw;
 }

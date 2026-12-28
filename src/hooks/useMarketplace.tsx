@@ -14,7 +14,6 @@ import {
 } from 'firebase/firestore';
 import {
   DEFAULT_SETTINGS,
-  DEMO_DIAMOND_TXS,
   DEMO_NOTIFICATIONS,
   DEMO_ORDERS,
   DEMO_TICKETS,
@@ -24,12 +23,11 @@ import {
   SEED_TUTORIALS,
 } from '../assets/seedData';
 import { db, isFirebaseConfigured } from '../firebase/config';
-import { handleFirestoreError, OperationType } from '../firebase/errors';
+import { getFriendlyErrorMessage, handleFirestoreError, OperationType } from '../firebase/errors';
 import type {
   AdminAuditLog,
   Banner,
   Category,
-  DiamondTransaction,
   NotificationItem,
   Order,
   OrderStatus,
@@ -49,7 +47,6 @@ const STORAGE_KEYS = {
   tutorials: 'ac-demo-tutorials',
   settings: 'ac-demo-settings',
   orders: 'ac-demo-orders',
-  txs: 'ac-demo-txs',
   notifications: 'ac-demo-notifications',
   tickets: 'ac-demo-tickets',
   audit: 'ac-demo-audit',
@@ -76,6 +73,153 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`.replace(/[^a-zA-Z0-9_-]/g, '');
 }
 
+function stripLegacyAnnouncement(text?: string): string {
+  const val = (text || '').trim();
+  if (/earn\s+\d+\s+diamonds/i.test(val)) return '';
+  return val;
+}
+
+function clampDiscount(value: unknown): number {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 0;
+  return Math.min(90, Math.max(0, Math.round(num * 100) / 100));
+}
+
+function throwFriendlyFirestoreError(err: unknown, op: OperationType, path: string): never {
+  try {
+    handleFirestoreError(err, op, path);
+  } catch (wrapped) {
+    throw new Error(getFriendlyErrorMessage(wrapped));
+  }
+}
+
+function buildCleanProductPayload(product: Product): Product {
+  const id = (product.id || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || makeId('prod');
+  const clean: Product = {
+    id,
+    name: (product.name || 'Untitled Product').trim().slice(0, 80) || 'Untitled Product',
+    category: (product.category || 'General').trim().slice(0, 48) || 'General',
+    description: (product.description || '').trim().slice(0, 1200),
+    imageUrl: (product.imageUrl || '').trim().slice(0, 350000),
+    imageStyle: product.imageStyle === 'wide' ? 'wide' : 'square',
+    currency: product.currency === 'BDT' ? 'BDT' : 'USD',
+    badgeTone:
+      product.badgeTone && ['amber', 'purple', 'red', 'blue'].includes(product.badgeTone)
+        ? product.badgeTone
+        : 'amber',
+    discountPercent: Math.min(95, Math.max(0, Number(product.discountPercent) || 0)),
+    availability:
+      product.availability && ['In Stock', 'Limited', 'Out of Stock'].includes(product.availability)
+        ? product.availability
+        : 'In Stock',
+    deliveryInfo: (product.deliveryInfo || 'Instant digital delivery').trim().slice(0, 160),
+    isPopular: Boolean(product.isPopular),
+    isRecent: Boolean(product.isRecent),
+    packages: (product.packages || []).slice(0, 20).map((pkg, idx) => {
+      const discountedPrice = Math.max(0, Number(pkg.discountedPrice) || 0);
+      const originalPrice = Math.max(discountedPrice, Number(pkg.originalPrice) || discountedPrice);
+      const discountPercent =
+        originalPrice > discountedPrice && originalPrice > 0
+          ? Math.min(95, Math.round(((originalPrice - discountedPrice) / originalPrice) * 100))
+          : 0;
+      return {
+        id: (pkg.id || `pkg-${idx + 1}`).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || `pkg-${idx + 1}`,
+        label: (pkg.label || `Plan ${idx + 1}`).trim().slice(0, 32),
+        durationHours: Math.max(1, Number(pkg.durationHours) || 24),
+        originalPrice,
+        discountedPrice,
+        discountPercent,
+      };
+    }),
+  };
+  const badge = (product.badgeLabel || '').trim().slice(0, 24);
+  if (badge) {
+    clean.badgeLabel = badge;
+  }
+  return clean;
+}
+
+function buildCleanCategoryPayload(cat: Category): Category {
+  const id = (cat.id || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || makeId('cat');
+  const name = (cat.name || '').trim().slice(0, 48) || 'Category';
+  return {
+    id,
+    name,
+    slug: ((cat.slug || name).trim().slice(0, 48)) || name,
+    sortOrder: Number.isFinite(Number(cat.sortOrder)) ? Number(cat.sortOrder) : 1,
+    active: Boolean(cat.active),
+  };
+}
+
+function buildCleanBannerPayload(banner: Banner): Banner {
+  const id = (banner.id || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || makeId('ban');
+  return {
+    id,
+    title: (banner.title || 'Banner').trim().slice(0, 80) || 'Banner',
+    subtitle: (banner.subtitle || '').trim().slice(0, 140),
+    imageUrl: (banner.imageUrl || '').trim().slice(0, 350000),
+    ctaText: (banner.ctaText || '').trim().slice(0, 32),
+    ctaLink: (banner.ctaLink || '').trim().slice(0, 200),
+    sortOrder: Number.isFinite(Number(banner.sortOrder)) ? Number(banner.sortOrder) : 1,
+    active: Boolean(banner.active),
+  };
+}
+
+function buildCleanTutorialPayload(tut: Tutorial): Tutorial {
+  const id = (tut.id || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || makeId('tut');
+  return {
+    id,
+    title: (tut.title || 'Tutorial').trim().slice(0, 100) || 'Tutorial',
+    category: (tut.category || 'Getting Started').trim().slice(0, 48) || 'Getting Started',
+    description: (tut.description || '').trim().slice(0, 800),
+    thumbnailUrl: (tut.thumbnailUrl || '').trim().slice(0, 350000),
+    videoUrl: (tut.videoUrl || '').trim().slice(0, 500),
+    duration: (tut.duration || '').trim().slice(0, 20),
+    steps: (tut.steps || [])
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 20),
+  };
+}
+
+function buildCleanSettingsPayload(input: SiteSettings): SiteSettings {
+  return {
+    siteName: (input.siteName || 'ADMIN CHEATS').trim().slice(0, 60) || 'ADMIN CHEATS',
+    tagline: (input.tagline || '').trim().slice(0, 140),
+    domainLabel: (input.domainLabel || '').trim().slice(0, 100),
+    logoUrl: (input.logoUrl || '').trim().slice(0, 350000),
+    accentColor: (input.accentColor || '#e11d2e').trim().slice(0, 32),
+    announcement: stripLegacyAnnouncement(input.announcement).slice(0, 400),
+    footerDescription: (input.footerDescription || '').trim().slice(0, 500),
+    copyrightText: (input.copyrightText || '').trim().slice(0, 160),
+    searchPlaceholder: (input.searchPlaceholder || '').trim().slice(0, 140),
+    footerExploreTitle: (input.footerExploreTitle || '').trim().slice(0, 60),
+    footerAccountTitle: (input.footerAccountTitle || '').trim().slice(0, 60),
+    footerBrowseLabel: (input.footerBrowseLabel || '').trim().slice(0, 60),
+    footerTutorialsLabel: (input.footerTutorialsLabel || '').trim().slice(0, 60),
+    footerAccountLabel: (input.footerAccountLabel || '').trim().slice(0, 60),
+    footerOrdersLabel: (input.footerOrdersLabel || '').trim().slice(0, 60),
+    footerSupportLabel: (input.footerSupportLabel || '').trim().slice(0, 60),
+    globalDiscountPercent: clampDiscount(input.globalDiscountPercent),
+    earnDiamondsPerDollar: 0,
+    redeemRateDiamonds: 1,
+    redeemValueUsd: 0,
+    whatsappUrl: (input.whatsappUrl || '').trim().slice(0, 300),
+    whatsappSub: (input.whatsappSub || '').trim().slice(0, 80),
+    telegramUrl: (input.telegramUrl || '').trim().slice(0, 300),
+    telegramSub: (input.telegramSub || '').trim().slice(0, 80),
+    discordUrl: (input.discordUrl || '').trim().slice(0, 300),
+    discordSub: (input.discordSub || '').trim().slice(0, 80),
+    instagramUrl: (input.instagramUrl || '').trim().slice(0, 300),
+    instagramSub: (input.instagramSub || '').trim().slice(0, 80),
+    youtubeUrl: (input.youtubeUrl || '').trim().slice(0, 300),
+    youtubeSub: (input.youtubeSub || '').trim().slice(0, 80),
+    facebookUrl: (input.facebookUrl || '').trim().slice(0, 300),
+    supportEmail: (input.supportEmail || '').trim().slice(0, 120),
+    emailSub: (input.emailSub || '').trim().slice(0, 80),
+  };
+}
+
 interface PlaceOrderResult {
   order: Order;
   isDuplicate: boolean;
@@ -90,7 +234,6 @@ interface MarketplaceContextValue {
   orders: Order[];
   allOrders: Order[];
   allUsers: UserProfile[];
-  diamondTxs: DiamondTransaction[];
   notifications: NotificationItem[];
   tickets: SupportRequest[];
   auditLogs: AdminAuditLog[];
@@ -106,6 +249,7 @@ interface MarketplaceContextValue {
   // Admin actions
   upsertProduct: (product: Product) => Promise<void>;
   deleteProduct: (id: string) => Promise<void>;
+  deleteAllProducts: () => Promise<void>;
   upsertCategory: (cat: Category) => Promise<void>;
   deleteCategory: (id: string) => Promise<void>;
   upsertBanner: (banner: Banner) => Promise<void>;
@@ -116,8 +260,8 @@ interface MarketplaceContextValue {
   updateSettings: (next: SiteSettings) => Promise<void>;
   publishAnnouncement: (title: string, message: string) => Promise<void>;
   toggleUserSuspended: (uid: string, next: boolean) => Promise<void>;
+  setUserDiscount: (uid: string, discountPercent: number) => Promise<void>;
   replySupportTicket: (ticketId: string, status: 'Open' | 'In Progress' | 'Resolved', reply: string) => Promise<void>;
-  seedFirestoreCatalog: () => Promise<void>;
   refreshAdminData: () => Promise<void>;
 }
 
@@ -126,42 +270,23 @@ const MarketplaceContext = createContext<MarketplaceContextValue | null>(null);
 export function MarketplaceProvider({ children }: { children: React.ReactNode }) {
   const { profile, authReady, isDemoMode, isAdmin, firebaseUser } = useAuth();
 
-  const [products, setProducts] = useState<Product[]>(() => loadLocal(STORAGE_KEYS.products, SEED_PRODUCTS));
+  const [products, setProducts] = useState<Product[]>(() =>
+    isDemoMode ? loadLocal(STORAGE_KEYS.products, SEED_PRODUCTS) : []
+  );
   const [categories, setCategories] = useState<Category[]>(() => loadLocal(STORAGE_KEYS.categories, SEED_CATEGORIES));
   const [banners, setBanners] = useState<Banner[]>(() => loadLocal(STORAGE_KEYS.banners, SEED_BANNERS));
   const [tutorials, setTutorials] = useState<Tutorial[]>(() => loadLocal(STORAGE_KEYS.tutorials, SEED_TUTORIALS));
-  const [settings, setSettings] = useState<SiteSettings>(() => loadLocal(STORAGE_KEYS.settings, DEFAULT_SETTINGS));
+  const [settings, setSettings] = useState<SiteSettings>(() => {
+    const loaded = loadLocal(STORAGE_KEYS.settings, DEFAULT_SETTINGS);
+    return {
+      ...DEFAULT_SETTINGS,
+      ...loaded,
+      announcement: stripLegacyAnnouncement(loaded.announcement),
+    };
+  });
   const [orders, setOrders] = useState<Order[]>(() => loadLocal(STORAGE_KEYS.orders, DEMO_ORDERS));
   const [allOrders, setAllOrders] = useState<Order[]>(() => loadLocal(STORAGE_KEYS.orders, DEMO_ORDERS));
-  const [allUsers, setAllUsers] = useState<UserProfile[]>([
-    {
-      uid: 'demo-user-01',
-      fullName: 'Rizwan Gamer',
-      username: 'rizwan_ff',
-      email: 'demo@admincheats.store',
-      supportId: 'AC-DEMO92',
-      role: 'admin',
-      isSuspended: false,
-      walletBalance: 12.5,
-      diamondBalance: 79,
-      lifetimeOrders: 2,
-      totalSpent: 4.69,
-    },
-    {
-      uid: 'demo-user-02',
-      fullName: 'Tariq Hassan',
-      username: 'tariq_pro',
-      email: 'tariq@example.com',
-      supportId: 'AC-TRQ441',
-      role: 'user',
-      isSuspended: false,
-      walletBalance: 3.0,
-      diamondBalance: 120,
-      lifetimeOrders: 5,
-      totalSpent: 14.2,
-    },
-  ]);
-  const [diamondTxs, setDiamondTxs] = useState<DiamondTransaction[]>(() => loadLocal(STORAGE_KEYS.txs, DEMO_DIAMOND_TXS));
+  const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>(() => loadLocal(STORAGE_KEYS.notifications, DEMO_NOTIFICATIONS));
   const [tickets, setTickets] = useState<SupportRequest[]>(() => loadLocal(STORAGE_KEYS.tickets, DEMO_TICKETS));
   const [auditLogs, setAuditLogs] = useState<AdminAuditLog[]>(() => loadLocal(STORAGE_KEYS.audit, []));
@@ -177,12 +302,11 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       saveLocal(STORAGE_KEYS.tutorials, tutorials);
       saveLocal(STORAGE_KEYS.settings, settings);
       saveLocal(STORAGE_KEYS.orders, orders);
-      saveLocal(STORAGE_KEYS.txs, diamondTxs);
       saveLocal(STORAGE_KEYS.notifications, notifications);
       saveLocal(STORAGE_KEYS.tickets, tickets);
       saveLocal(STORAGE_KEYS.audit, auditLogs);
     }
-  }, [isDemoMode, products, categories, banners, tutorials, settings, orders, diamondTxs, notifications, tickets, auditLogs]);
+  }, [isDemoMode, products, categories, banners, tutorials, settings, orders, notifications, tickets, auditLogs]);
 
   // Load public Firestore catalog (bounded one-time reads)
   useEffect(() => {
@@ -198,13 +322,22 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
           getDocs(query(collection(db, 'settings'), limit(5))),
         ]);
         if (!active) return;
-        if (!prodSnap.empty) setProducts(prodSnap.docs.map((d) => d.data() as Product));
+        // Always mirror Firestore products (even if empty) so deleted demo items never reappear
+        setProducts(prodSnap.docs.map((d) => d.data() as Product));
         if (!catSnap.empty) setCategories(catSnap.docs.map((d) => d.data() as Category));
         if (!banSnap.empty) setBanners(banSnap.docs.map((d) => d.data() as Banner));
         if (!tutSnap.empty) setTutorials(tutSnap.docs.map((d) => d.data() as Tutorial));
-        if (!setSnap.empty) setSettings(setSnap.docs[0].data() as SiteSettings);
+        if (!setSnap.empty) {
+          const remote = setSnap.docs[0].data() as Partial<SiteSettings>;
+          setSettings({
+            ...DEFAULT_SETTINGS,
+            ...remote,
+            logoUrl: remote.logoUrl?.trim() ? remote.logoUrl : DEFAULT_SETTINGS.logoUrl,
+            announcement: stripLegacyAnnouncement(remote.announcement),
+          });
+        }
       } catch {
-        // Fallback to bundled seed catalog for browsing while offline or unseeded
+        // Keep clean defaults while offline
       }
     };
     loadCatalog();
@@ -218,7 +351,6 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     if (!authReady || isDemoMode || !firebaseUser) {
       if (!isDemoMode && !firebaseUser) {
         setOrders([]);
-        setDiamondTxs([]);
         setNotifications(DEMO_NOTIFICATIONS.filter((n) => n.userId === 'all'));
         setTickets([]);
       }
@@ -228,15 +360,13 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     const loadPrivate = async () => {
       setLoading(true);
       try {
-        const [ordSnap, txSnap, notifSnap, tktSnap] = await Promise.all([
+        const [ordSnap, notifSnap, tktSnap] = await Promise.all([
           getDocs(query(collection(db, 'orders'), where('userId', '==', firebaseUser.uid), limit(50))),
-          getDocs(query(collection(db, 'diamondTransactions'), where('userId', '==', firebaseUser.uid), limit(50))),
           getDocs(query(collection(db, 'notifications'), where('userId', 'in', [firebaseUser.uid, 'all']), limit(30))),
           getDocs(query(collection(db, 'supportRequests'), where('userId', '==', firebaseUser.uid), limit(30))),
         ]);
         if (!active) return;
         setOrders(ordSnap.docs.map((d) => d.data() as Order));
-        setDiamondTxs(txSnap.docs.map((d) => d.data() as DiamondTransaction));
         setNotifications(notifSnap.docs.map((d) => d.data() as NotificationItem));
         setTickets(tktSnap.docs.map((d) => d.data() as SupportRequest));
       } catch {
@@ -258,18 +388,36 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     }
     if (!isAdmin || !firebaseUser) return;
     try {
-      const [uSnap, oSnap, tSnap, aSnap] = await Promise.all([
+      const [prodSnap, catSnap, banSnap, tutSnap, setSnap, uSnap, oSnap, tSnap, aSnap] = await Promise.all([
+        getDocs(query(collection(db, 'products'), limit(100))),
+        getDocs(query(collection(db, 'categories'), orderBy('sortOrder'), limit(50))),
+        getDocs(query(collection(db, 'banners'), orderBy('sortOrder'), limit(25))),
+        getDocs(query(collection(db, 'tutorials'), limit(50))),
+        getDocs(query(collection(db, 'settings'), limit(5))),
         getDocs(query(collection(db, 'users'), limit(100))),
         getDocs(query(collection(db, 'orders'), limit(100))),
         getDocs(query(collection(db, 'supportRequests'), limit(50))),
         getDocs(query(collection(db, 'adminAuditLogs'), limit(50))),
       ]);
+      setProducts(prodSnap.docs.map((d) => d.data() as Product));
+      if (!catSnap.empty) setCategories(catSnap.docs.map((d) => d.data() as Category));
+      if (!banSnap.empty) setBanners(banSnap.docs.map((d) => d.data() as Banner));
+      if (!tutSnap.empty) setTutorials(tutSnap.docs.map((d) => d.data() as Tutorial));
+      if (!setSnap.empty) {
+        const remote = setSnap.docs[0].data() as Partial<SiteSettings>;
+        setSettings({
+          ...DEFAULT_SETTINGS,
+          ...remote,
+          logoUrl: remote.logoUrl?.trim() ? remote.logoUrl : DEFAULT_SETTINGS.logoUrl,
+          announcement: stripLegacyAnnouncement(remote.announcement),
+        });
+      }
       setAllUsers(uSnap.docs.map((d) => d.data() as UserProfile));
       setAllOrders(oSnap.docs.map((d) => d.data() as Order));
       setTickets(tSnap.docs.map((d) => d.data() as SupportRequest));
       setAuditLogs(aSnap.docs.map((d) => d.data() as AdminAuditLog));
     } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'admin-dashboard');
+      throwFriendlyFirestoreError(err, OperationType.LIST, 'admin-dashboard');
     }
   };
 
@@ -311,7 +459,6 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     const existing = orders.find((o) => o.idempotencyKey === safeKey);
     if (existing) return { order: existing, isDuplicate: true };
 
-    const earnedDiamonds = Math.max(0, Math.round(pkg.discountedPrice * settings.earnDiamondsPerDollar));
     const orderCode = `AC-${Date.now().toString(36).toUpperCase().slice(-5)}${Math.random().toString(36).toUpperCase().slice(2, 5)}`;
 
     const order: Order = {
@@ -326,7 +473,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       originalPrice: pkg.originalPrice,
       price: pkg.discountedPrice,
       discountPercent: pkg.discountPercent,
-      diamondsEarned: earnedDiamonds,
+      diamondsEarned: 0,
       status: 'Pending',
       note: note.trim().slice(0, 500),
       idempotencyKey: safeKey,
@@ -359,7 +506,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       setOrders((prev) => [localOrder, ...prev]);
       return { order: localOrder, isDuplicate: false };
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `orders/${safeKey}`);
+      throwFriendlyFirestoreError(err, OperationType.CREATE, `orders/${safeKey}`);
     }
   };
 
@@ -376,7 +523,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       });
       setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status: 'Cancelled', updatedAt: Date.now() } : o)));
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `orders/${orderId}`);
+      throwFriendlyFirestoreError(err, OperationType.UPDATE, `orders/${orderId}`);
     }
   };
 
@@ -426,13 +573,16 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       setTickets((prev) => [local, ...prev]);
       return local;
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `supportRequests/${ticket.id}`);
+      throwFriendlyFirestoreError(err, OperationType.CREATE, `supportRequests/${ticket.id}`);
     }
   };
 
-  // --- Admin Mutations ---
+  // --- Admin Mutations (all use explicit allowlisted payloads matching firestore.rules) ---
   const upsertProduct = async (product: Product) => {
-    const clean: Product = { ...product, id: product.id.replace(/[^a-zA-Z0-9_-]/g, '') || makeId('prod') };
+    const clean = buildCleanProductPayload(product);
+    if (clean.packages.length === 0) {
+      throw new Error('Add at least one package with a label and price.');
+    }
     if (isDemoMode) {
       setProducts((prev) => {
         const exists = prev.some((p) => p.id === clean.id);
@@ -449,7 +599,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       });
       await logAudit('upsert_product', clean.name);
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `products/${clean.id}`);
+      throwFriendlyFirestoreError(err, OperationType.WRITE, `products/${clean.id}`);
     }
   };
 
@@ -464,12 +614,30 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       setProducts((prev) => prev.filter((p) => p.id !== id));
       await logAudit('delete_product', id);
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `products/${id}`);
+      throwFriendlyFirestoreError(err, OperationType.DELETE, `products/${id}`);
+    }
+  };
+
+  const deleteAllProducts = async () => {
+    if (isDemoMode) {
+      setProducts([]);
+      saveLocal(STORAGE_KEYS.products, []);
+      await logAudit('delete_all_products', 'Cleared all products');
+      return;
+    }
+    try {
+      const snap = await getDocs(collection(db, 'products'));
+      await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
+      setProducts([]);
+      saveLocal(STORAGE_KEYS.products, []);
+      await logAudit('delete_all_products', `Deleted ${snap.docs.length} products`);
+    } catch (err) {
+      throwFriendlyFirestoreError(err, OperationType.DELETE, 'products/*');
     }
   };
 
   const upsertCategory = async (cat: Category) => {
-    const clean: Category = { ...cat, id: cat.id.replace(/[^a-zA-Z0-9_-]/g, '') || makeId('cat') };
+    const clean = buildCleanCategoryPayload(cat);
     if (isDemoMode) {
       setCategories((prev) => {
         const exists = prev.some((c) => c.id === clean.id);
@@ -488,7 +656,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       });
       await logAudit('upsert_category', clean.name);
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `categories/${clean.id}`);
+      throwFriendlyFirestoreError(err, OperationType.WRITE, `categories/${clean.id}`);
     }
   };
 
@@ -503,12 +671,12 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       setCategories((prev) => prev.filter((c) => c.id !== id));
       await logAudit('delete_category', id);
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `categories/${id}`);
+      throwFriendlyFirestoreError(err, OperationType.DELETE, `categories/${id}`);
     }
   };
 
   const upsertBanner = async (banner: Banner) => {
-    const clean: Banner = { ...banner, id: banner.id.replace(/[^a-zA-Z0-9_-]/g, '') || makeId('ban') };
+    const clean = buildCleanBannerPayload(banner);
     if (isDemoMode) {
       setBanners((prev) => {
         const exists = prev.some((b) => b.id === clean.id);
@@ -525,7 +693,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       });
       await logAudit('upsert_banner', clean.title);
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `banners/${clean.id}`);
+      throwFriendlyFirestoreError(err, OperationType.WRITE, `banners/${clean.id}`);
     }
   };
 
@@ -540,12 +708,12 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       setBanners((prev) => prev.filter((b) => b.id !== id));
       await logAudit('delete_banner', id);
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `banners/${id}`);
+      throwFriendlyFirestoreError(err, OperationType.DELETE, `banners/${id}`);
     }
   };
 
   const upsertTutorial = async (tut: Tutorial) => {
-    const clean: Tutorial = { ...tut, id: tut.id.replace(/[^a-zA-Z0-9_-]/g, '') || makeId('tut') };
+    const clean = buildCleanTutorialPayload(tut);
     if (isDemoMode) {
       setTutorials((prev) => {
         const exists = prev.some((t) => t.id === clean.id);
@@ -562,7 +730,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       });
       await logAudit('upsert_tutorial', clean.title);
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `tutorials/${clean.id}`);
+      throwFriendlyFirestoreError(err, OperationType.WRITE, `tutorials/${clean.id}`);
     }
   };
 
@@ -577,7 +745,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       setTutorials((prev) => prev.filter((t) => t.id !== id));
       await logAudit('delete_tutorial', id);
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `tutorials/${id}`);
+      throwFriendlyFirestoreError(err, OperationType.DELETE, `tutorials/${id}`);
     }
   };
 
@@ -587,7 +755,6 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     deliveryCode?: string,
     note?: string
   ) => {
-    const target = allOrders.find((o) => o.id === orderId) || orders.find((o) => o.id === orderId);
     if (isDemoMode) {
       const patch = (o: Order): Order =>
         o.id === orderId
@@ -601,21 +768,6 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
           : o;
       setOrders((prev) => prev.map(patch));
       setAllOrders((prev) => prev.map(patch));
-      if (target && status === 'Completed' && target.status !== 'Completed') {
-        const amt = target.diamondsEarned || Math.round(target.price * settings.earnDiamondsPerDollar);
-        setDiamondTxs((prev) => [
-          {
-            id: makeId('tx'),
-            userId: target.userId,
-            type: 'earn',
-            amount: amt,
-            description: `Order ${target.orderCode} completed (${target.productName})`,
-            orderId: target.id,
-            createdAt: Date.now(),
-          },
-          ...prev,
-        ]);
-      }
       await logAudit('update_order_status', `${orderId} -> ${status}`);
       return;
     }
@@ -631,22 +783,25 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status, deliveryCode: deliveryCode ?? o.deliveryCode, note: note ?? o.note, updatedAt: Date.now() } : o)));
       await logAudit('update_order_status', `${orderId} -> ${status}`);
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `orders/${orderId}`);
+      throwFriendlyFirestoreError(err, OperationType.UPDATE, `orders/${orderId}`);
     }
   };
 
   const updateSettings = async (next: SiteSettings) => {
+    const clean = buildCleanSettingsPayload(next);
     if (isDemoMode) {
-      setSettings(next);
-      await logAudit('update_settings', next.siteName);
+      setSettings(clean);
+      saveLocal(STORAGE_KEYS.settings, clean);
+      await logAudit('update_settings', clean.siteName);
       return;
     }
     try {
-      await setDoc(doc(db, 'settings', 'global'), next);
-      setSettings(next);
-      await logAudit('update_settings', next.siteName);
+      await setDoc(doc(db, 'settings', 'global'), { ...clean, updatedAt: serverTimestamp() });
+      setSettings(clean);
+      saveLocal(STORAGE_KEYS.settings, clean);
+      await logAudit('update_settings', clean.siteName);
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'settings/global');
+      throwFriendlyFirestoreError(err, OperationType.WRITE, 'settings/global');
     }
   };
 
@@ -660,18 +815,22 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       read: false,
       createdAt: isDemoMode ? Date.now() : serverTimestamp(),
     };
+    const bannerText = `${item.title}: ${item.message}`.slice(0, 400);
     if (isDemoMode) {
       setNotifications((prev) => [{ ...item, createdAt: Date.now() }, ...prev]);
-      setSettings((prev) => ({ ...prev, announcement: `${item.title}: ${item.message}`.slice(0, 280) }));
+      setSettings((prev) => ({ ...prev, announcement: bannerText }));
       await logAudit('publish_announcement', item.title);
       return;
     }
     try {
       await setDoc(doc(db, 'notifications', item.id), item);
       setNotifications((prev) => [{ ...item, createdAt: Date.now() }, ...prev]);
+      const nextSettings = buildCleanSettingsPayload({ ...settings, announcement: bannerText });
+      await setDoc(doc(db, 'settings', 'global'), { ...nextSettings, updatedAt: serverTimestamp() });
+      setSettings(nextSettings);
       await logAudit('publish_announcement', item.title);
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `notifications/${item.id}`);
+      throwFriendlyFirestoreError(err, OperationType.CREATE, `notifications/${item.id}`);
     }
   };
 
@@ -686,7 +845,23 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       setAllUsers((prev) => prev.map((u) => (u.uid === uid ? { ...u, isSuspended: next } : u)));
       await logAudit(next ? 'suspend_user' : 'activate_user', uid);
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+      throwFriendlyFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+    }
+  };
+
+  const setUserDiscount = async (uid: string, discountPercent: number) => {
+    const clamped = clampDiscount(discountPercent);
+    if (isDemoMode) {
+      setAllUsers((prev) => prev.map((u) => (u.uid === uid ? { ...u, discountPercent: clamped } : u)));
+      await logAudit('set_user_discount', `${uid} -> ${clamped}%`);
+      return;
+    }
+    try {
+      await updateDoc(doc(db, 'users', uid), { discountPercent: clamped, updatedAt: serverTimestamp() });
+      setAllUsers((prev) => prev.map((u) => (u.uid === uid ? { ...u, discountPercent: clamped } : u)));
+      await logAudit('set_user_discount', `${uid} -> ${clamped}%`);
+    } catch (err) {
+      throwFriendlyFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
     }
   };
 
@@ -708,20 +883,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       setTickets((prev) => prev.map((t) => (t.id === ticketId ? { ...t, status, adminReply: reply } : t)));
       await logAudit('reply_ticket', `${ticketId} -> ${status}`);
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `supportRequests/${ticketId}`);
+      throwFriendlyFirestoreError(err, OperationType.UPDATE, `supportRequests/${ticketId}`);
     }
-  };
-
-  const seedFirestoreCatalog = async () => {
-    if (isDemoMode || !isAdmin) return;
-    await Promise.all([
-      ...SEED_CATEGORIES.map((c) => setDoc(doc(db, 'categories', c.id), c)),
-      ...SEED_BANNERS.map((b) => setDoc(doc(db, 'banners', b.id), b)),
-      ...SEED_PRODUCTS.slice(0, 8).map((p) => setDoc(doc(db, 'products', p.id), p)),
-      ...SEED_TUTORIALS.map((t) => setDoc(doc(db, 'tutorials', t.id), t)),
-      setDoc(doc(db, 'settings', 'global'), DEFAULT_SETTINGS),
-    ]);
-    await logAudit('seed_catalog', 'Initial sample catalog seeded');
   };
 
   const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
@@ -737,7 +900,6 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         orders,
         allOrders,
         allUsers,
-        diamondTxs,
         notifications,
         tickets,
         auditLogs,
@@ -752,6 +914,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         submitSupportTicket,
         upsertProduct,
         deleteProduct,
+        deleteAllProducts,
         upsertCategory,
         deleteCategory,
         upsertBanner,
@@ -762,8 +925,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         updateSettings,
         publishAnnouncement,
         toggleUserSuspended,
+        setUserDiscount,
         replySupportTicket,
-        seedFirestoreCatalog,
         refreshAdminData,
       }}
     >

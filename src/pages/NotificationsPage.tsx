@@ -1,4 +1,4 @@
-import { Bell, CheckCheck, Diamond, Megaphone, Package } from 'lucide-react';
+import { Bell, CheckCheck, Megaphone, Package, Sparkles } from 'lucide-react';
 import { useMarketplace } from '../hooks/useMarketplace';
 
 export function NotificationsPage() {
@@ -9,7 +9,7 @@ export function NotificationsPage() {
       case 'order':
         return <Package className="h-4 w-4 text-blue-600 dark:text-blue-300" />;
       case 'reward':
-        return <Diamond className="h-4 w-4 text-amber-600 dark:text-amber-300" />;
+        return <Sparkles className="h-4 w-4 text-amber-600 dark:text-amber-300" />;
       default:
         return <Megaphone className="h-4 w-4 text-[#e11d2e]" />;
     }
@@ -21,7 +21,7 @@ export function NotificationsPage() {
         <div>
           <h1 className="font-display text-2xl font-extrabold text-slate-900 dark:text-white">Notifications</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Order updates, reward credits, and marketplace announcements.
+            Order updates and marketplace announcements.
           </p>
         </div>
         {unreadNotificationsCount > 0 && (

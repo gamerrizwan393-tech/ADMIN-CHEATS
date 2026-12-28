@@ -45,7 +45,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'uid', 'fullName', 'username', 'email', 'supportId', 'avatarUrl',
           'role', 'isSuspended', 'walletBalance', 'diamondBalance',
-          'lifetimeOrders', 'totalSpent', 'createdAt', 'updatedAt'
+          'discountPercent', 'lifetimeOrders', 'totalSpent', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.uid)
         && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 80
@@ -53,6 +53,7 @@ service cloud.firestore {
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
         && data.supportId is string && data.supportId.size() <= 24 && data.supportId.matches('^AC-[A-Z0-9]+$')
         && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 500))
+        && (!('discountPercent' in data) || (data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 90))
         && data.role in ['user', 'admin']
         && data.isSuspended is bool
         && data.walletBalance is number && data.walletBalance >= 0
@@ -189,25 +190,30 @@ service cloud.firestore {
     }
 
     function isValidSettings(data) {
-      return data.keys().hasAll(['siteName', 'tagline', 'domainLabel', 'earnDiamondsPerDollar', 'redeemRateDiamonds'])
+      return data.keys().hasAll(['siteName'])
         && data.keys().hasOnly([
           'siteName', 'tagline', 'domainLabel', 'logoUrl', 'accentColor', 'announcement',
           'footerDescription', 'copyrightText', 'searchPlaceholder',
+          'footerExploreTitle', 'footerAccountTitle', 'footerBrowseLabel',
+          'footerTutorialsLabel', 'footerAccountLabel', 'footerOrdersLabel', 'footerSupportLabel',
+          'globalDiscountPercent',
           'earnDiamondsPerDollar', 'redeemRateDiamonds', 'redeemValueUsd',
           'whatsappUrl', 'whatsappSub', 'telegramUrl', 'telegramSub',
           'discordUrl', 'discordSub', 'instagramUrl', 'instagramSub',
-          'youtubeUrl', 'youtubeSub', 'facebookUrl', 'supportEmail', 'emailSub'
+          'youtubeUrl', 'youtubeSub', 'facebookUrl', 'supportEmail', 'emailSub',
+          'updatedAt'
         ])
-        && data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 48
-        && data.tagline is string && data.tagline.size() <= 120
-        && data.domainLabel is string && data.domainLabel.size() <= 80
+        && data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 60
+        && (!('tagline' in data) || (data.tagline is string && data.tagline.size() <= 140))
+        && (!('domainLabel' in data) || (data.domainLabel is string && data.domainLabel.size() <= 100))
         && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 350000))
         && (!('announcement' in data) || (data.announcement is string && data.announcement.size() <= 400))
-        && (!('footerDescription' in data) || (data.footerDescription is string && data.footerDescription.size() <= 400))
-        && (!('copyrightText' in data) || (data.copyrightText is string && data.copyrightText.size() <= 140))
-        && (!('searchPlaceholder' in data) || (data.searchPlaceholder is string && data.searchPlaceholder.size() <= 120))
-        && data.earnDiamondsPerDollar is number && data.earnDiamondsPerDollar >= 0 && data.earnDiamondsPerDollar <= 1000
-        && data.redeemRateDiamonds is number && data.redeemRateDiamonds >= 1 && data.redeemRateDiamonds <= 10000;
+        && (!('footerDescription' in data) || (data.footerDescription is string && data.footerDescription.size() <= 500))
+        && (!('copyrightText' in data) || (data.copyrightText is string && data.copyrightText.size() <= 160))
+        && (!('searchPlaceholder' in data) || (data.searchPlaceholder is string && data.searchPlaceholder.size() <= 140))
+        && (!('globalDiscountPercent' in data) || (data.globalDiscountPercent is number && data.globalDiscountPercent >= 0 && data.globalDiscountPercent <= 90))
+        && (!('earnDiamondsPerDollar' in data) || (data.earnDiamondsPerDollar is number && data.earnDiamondsPerDollar >= 0 && data.earnDiamondsPerDollar <= 1000))
+        && (!('redeemRateDiamonds' in data) || (data.redeemRateDiamonds is number && data.redeemRateDiamonds >= 0 && data.redeemRateDiamonds <= 10000));
     }
 
     function isValidAuditLog(data) {
@@ -247,6 +253,7 @@ service cloud.firestore {
         && incoming().diamondBalance == 0
         && incoming().lifetimeOrders == 0
         && incoming().totalSpent == 0
+        && (!('discountPercent' in incoming()) || incoming().discountPercent == 0)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isSignedIn()

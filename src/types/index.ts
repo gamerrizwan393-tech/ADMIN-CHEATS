@@ -11,6 +11,7 @@ export interface UserProfile {
   isSuspended: boolean;
   walletBalance: number;
   diamondBalance: number;
+  discountPercent?: number;
   lifetimeOrders: number;
   totalSpent: number;
   createdAt?: string | number | unknown;
@@ -146,6 +147,14 @@ export interface SiteSettings {
   footerDescription?: string;
   copyrightText?: string;
   searchPlaceholder?: string;
+  footerExploreTitle?: string;
+  footerAccountTitle?: string;
+  footerBrowseLabel?: string;
+  footerTutorialsLabel?: string;
+  footerAccountLabel?: string;
+  footerOrdersLabel?: string;
+  footerSupportLabel?: string;
+  globalDiscountPercent?: number;
   earnDiamondsPerDollar: number;
   redeemRateDiamonds: number;
   redeemValueUsd?: number;

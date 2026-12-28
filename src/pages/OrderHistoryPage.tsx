@@ -165,11 +165,6 @@ export function OrderHistoryPage() {
                   <p className="font-display text-lg font-extrabold text-blue-700 dark:text-blue-400 tabular-nums">
                     ${order.price.toFixed(2)}
                   </p>
-                  {order.diamondsEarned ? (
-                    <p className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                      +{order.diamondsEarned} diamonds
-                    </p>
-                  ) : null}
                 </div>
               </div>
             </button>

@@ -15,7 +15,7 @@ export function TutorialPage() {
           Guides & Tutorials
         </h1>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-          Step-by-step walkthroughs for purchasing, activating keys, and using Diamond Rewards.
+          Step-by-step walkthroughs for ordering and activating your packages.
         </p>
       </div>
 

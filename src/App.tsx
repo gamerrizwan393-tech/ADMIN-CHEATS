@@ -13,7 +13,6 @@ import { HomePage } from './pages/HomePage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { OrderHistoryPage } from './pages/OrderHistoryPage';
 import { ProductDetailPage } from './pages/ProductDetailPage';
-import { RewardsPage } from './pages/RewardsPage';
 import { SupportPage } from './pages/SupportPage';
 import { TutorialPage } from './pages/TutorialPage';
 
@@ -40,7 +39,7 @@ export default function App() {
                 <Route path="/tutorial" element={<MainLayout><TutorialPage /></MainLayout>} />
                 <Route path="/history" element={<MainLayout><OrderHistoryPage /></MainLayout>} />
                 <Route path="/account" element={<MainLayout><AccountPage /></MainLayout>} />
-                <Route path="/rewards" element={<MainLayout><RewardsPage /></MainLayout>} />
+                <Route path="/rewards" element={<Navigate to="/account" replace />} />
                 <Route path="/notifications" element={<MainLayout><NotificationsPage /></MainLayout>} />
                 <Route path="/support" element={<MainLayout><SupportPage /></MainLayout>} />
                 <Route path="/login" element={<MainLayout hideFooter><LoginPage /></MainLayout>} />

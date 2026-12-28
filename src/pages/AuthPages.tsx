@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { BrandEmblem } from '../components/BrandLogo';
 import { isAdminEmail } from '../firebase/config';
 import { useAuth } from '../hooks/useAuth';
+import { useMarketplace } from '../hooks/useMarketplace';
 
 function GoogleIcon() {
   return (
@@ -30,6 +31,7 @@ function GoogleIcon() {
 
 export function LoginPage() {
   const { login, loginWithGoogle, profile, authReady, isAdmin } = useAuth();
+  const { settings } = useMarketplace();
   const navigate = useNavigate();
   const location = useLocation();
   const redirectTo = (location.state as { from?: string } | null)?.from || '/account';
@@ -84,12 +86,12 @@ export function LoginPage() {
     <div className="mx-auto max-w-md py-4 animate-ac-fade">
       <div className="ac-card rounded-3xl p-6 sm:p-7">
         <div className="flex flex-col items-center text-center">
-          <BrandEmblem size={56} />
+          <BrandEmblem size={56} logoUrl={settings.logoUrl} alt={settings.siteName} />
           <h1 className="mt-3 font-display text-2xl font-extrabold text-slate-900 dark:text-white">
-            Sign in to ADMIN <span className="text-[#e11d2e]">CHEATS</span>
+            Sign in to {settings.siteName || 'ADMIN CHEATS'}
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            Access your orders, Support ID, and Diamond Wallet.
+            Access your orders, Support ID, and account discounts.
           </p>
         </div>
 
@@ -183,6 +185,7 @@ export function LoginPage() {
 
 export function RegisterPage() {
   const { register, loginWithGoogle } = useAuth();
+  const { settings } = useMarketplace();
   const navigate = useNavigate();
 
   const [fullName, setFullName] = useState('');
@@ -243,12 +246,12 @@ export function RegisterPage() {
     <div className="mx-auto max-w-md py-4 animate-ac-fade">
       <div className="ac-card rounded-3xl p-6 sm:p-7">
         <div className="flex flex-col items-center text-center">
-          <BrandEmblem size={52} />
+          <BrandEmblem size={52} logoUrl={settings.logoUrl} alt={settings.siteName} />
           <h1 className="mt-3 font-display text-2xl font-extrabold text-slate-900 dark:text-white">
             Create Account
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            Join ADMIN CHEATS and earn rewards on every order.
+            Join {settings.siteName || 'ADMIN CHEATS'} for orders and exclusive account discounts.
           </p>
         </div>
 

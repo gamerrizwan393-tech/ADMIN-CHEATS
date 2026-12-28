@@ -1,16 +1,20 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowDown,
   ArrowUp,
-  Database,
+  CheckCircle2,
   DollarSign,
+  Globe,
   Image as ImageIcon,
   Layers,
   MailCheck,
   MessageSquare,
   Package,
+  Percent,
   Plus,
   RefreshCw,
+  Save,
   Settings,
   ShieldCheck,
   ShoppingBag,
@@ -65,7 +69,22 @@ function packagesToRows(packages: ProductPackage[]): EditablePackageRow[] {
   }));
 }
 
-type AdminTab = 'overview' | 'products' | 'categories' | 'orders' | 'users' | 'banners' | 'tutorials' | 'support' | 'settings';
+function sanitizeDraftAnnouncement(val?: string): string {
+  const txt = (val || '').trim();
+  return /earn\s+\d+\s+diamonds/i.test(txt) ? '' : txt;
+}
+
+type AdminTab =
+  | 'overview'
+  | 'products'
+  | 'categories'
+  | 'orders'
+  | 'users'
+  | 'banners'
+  | 'tutorials'
+  | 'support'
+  | 'footer'
+  | 'settings';
 
 export function AdminDashboardPage() {
   const { profile, firebaseUser, authReady, isAdmin, isDemoMode, resendVerification, refreshProfile } = useAuth();
@@ -80,6 +99,7 @@ export function AdminDashboardPage() {
     tickets,
     upsertProduct,
     deleteProduct,
+    deleteAllProducts,
     upsertCategory,
     deleteCategory,
     upsertBanner,
@@ -90,15 +110,26 @@ export function AdminDashboardPage() {
     updateSettings,
     publishAnnouncement,
     toggleUserSuspended,
+    setUserDiscount,
     replySupportTicket,
-    seedFirestoreCatalog,
     refreshAdminData,
   } = useMarketplace();
 
   const [tab, setTab] = useState<AdminTab>('overview');
   const [notice, setNotice] = useState('');
+  const [noticeTone, setNoticeTone] = useState<'success' | 'error'>('success');
+  const noticeTimerRef = useRef<number | null>(null);
+
   const [orderSearch, setOrderSearch] = useState('');
   const [userSearch, setUserSearch] = useState('');
+  const [confirmClearProducts, setConfirmClearProducts] = useState(false);
+  const [clearingProducts, setClearingProducts] = useState(false);
+  const [savingProduct, setSavingProduct] = useState(false);
+  const [savingBanner, setSavingBanner] = useState(false);
+  const [savingTutorial, setSavingTutorial] = useState(false);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [savingDiscountUid, setSavingDiscountUid] = useState<string | null>(null);
+  const [discountDrafts, setDiscountDrafts] = useState<Record<string, string>>({});
 
   const createEmptyProductDraft = () => ({
     id: undefined as string | undefined,
@@ -109,13 +140,12 @@ export function AdminDashboardPage() {
     imageStyle: 'square' as 'square' | 'wide',
     currency: 'BDT' as ProductCurrency,
     availability: 'In Stock' as Product['availability'],
-    deliveryInfo: 'Instant digital license delivered to Order History',
+    deliveryInfo: 'Instant digital delivery',
     isPopular: true,
     isRecent: true,
     packages: createDefaultPackageRows(),
   });
 
-  // Form states
   const [editingProd, setEditingProd] = useState<{
     id?: string;
     name: string;
@@ -152,12 +182,25 @@ export function AdminDashboardPage() {
     videoUrl: '',
     stepsText: '',
   });
-  const [settingsDraft, setSettingsDraft] = useState<SiteSettings>(settings);
-  const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsDraft, setSettingsDraft] = useState<SiteSettings>(() => ({
+    ...settings,
+    announcement: sanitizeDraftAnnouncement(settings.announcement),
+  }));
 
   useEffect(() => {
-    setSettingsDraft(settings);
+    setSettingsDraft({
+      ...settings,
+      announcement: sanitizeDraftAnnouncement(settings.announcement),
+    });
   }, [settings]);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
 
   const [annTitle, setAnnTitle] = useState('');
   const [annMessage, setAnnMessage] = useState('');
@@ -232,9 +275,35 @@ export function AdminDashboardPage() {
     .filter((o) => o.status !== 'Cancelled' && o.status !== 'Refunded')
     .reduce((sum, o) => sum + o.price, 0);
 
-  const flash = (msg: string) => {
+  const flash = (msg: string, tone: 'success' | 'error' = 'success') => {
     setNotice(msg);
-    window.setTimeout(() => setNotice(''), 2800);
+    setNoticeTone(tone);
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = window.setTimeout(() => setNotice(''), tone === 'error' ? 6000 : 3500);
+  };
+
+  const handleSaveSettings = async (e: React.FormEvent, successMsg = 'All changes saved!') => {
+    e.preventDefault();
+    setSavingSettings(true);
+    try {
+      const payload: SiteSettings = {
+        ...settingsDraft,
+        siteName: settingsDraft.siteName.trim() || 'ADMIN CHEATS',
+        announcement: sanitizeDraftAnnouncement(settingsDraft.announcement),
+        globalDiscountPercent: Math.min(90, Math.max(0, Number(settingsDraft.globalDiscountPercent) || 0)),
+        earnDiamondsPerDollar: 0,
+        redeemRateDiamonds: 1,
+        redeemValueUsd: 0,
+      };
+      await updateSettings(payload);
+      flash(successMsg, 'success');
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Failed to save changes.', 'error');
+    } finally {
+      setSavingSettings(false);
+    }
   };
 
   const handleProductSave = async (e: React.FormEvent) => {
@@ -263,7 +332,7 @@ export function AdminDashboardPage() {
       .filter((pkg) => pkg.label.length > 0 && pkg.discountedPrice >= 0);
 
     if (cleanedPackages.length === 0) {
-      flash('Please add at least one package with a label and price.');
+      flash('Please add at least one package with a label and price.', 'error');
       return;
     }
 
@@ -294,51 +363,86 @@ export function AdminDashboardPage() {
       isRecent: editingProd.isRecent,
       packages: cleanedPackages.slice(0, 20),
     };
+    setSavingProduct(true);
     try {
       await upsertProduct(prod);
       setEditingProd(createEmptyProductDraft());
-      flash(editingProd.id ? `Updated "${prod.name}".` : `Added "${prod.name}".`);
+      flash(editingProd.id ? `Updated "${prod.name}".` : `Saved "${prod.name}".`, 'success');
     } catch (err) {
-      flash(err instanceof Error ? err.message : 'Failed to save product.');
+      flash(err instanceof Error ? err.message : 'Failed to save product.', 'error');
+    } finally {
+      setSavingProduct(false);
+    }
+  };
+
+  const handleClearAllProducts = async () => {
+    setClearingProducts(true);
+    try {
+      await deleteAllProducts();
+      setConfirmClearProducts(false);
+      flash('All products deleted.', 'success');
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Failed to delete all products.', 'error');
+    } finally {
+      setClearingProducts(false);
     }
   };
 
   const handleAddCategory = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCatName.trim()) return;
+    const slug = newCatName.trim().slice(0, 48);
+    const id =
+      slug
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 32) || `cat-${Date.now().toString(36)}`;
     const cat: Category = {
-      id: newCatName.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32),
-      name: newCatName.trim(),
-      slug: newCatName.trim(),
+      id,
+      name: slug,
+      slug,
       sortOrder: categories.length + 1,
       active: true,
     };
-    await upsertCategory(cat);
-    setNewCatName('');
-    flash(`Added category "${cat.name}".`);
+    try {
+      await upsertCategory(cat);
+      setNewCatName('');
+      flash(`Saved category "${cat.name}".`, 'success');
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Failed to save category.', 'error');
+    }
   };
 
   const moveCategory = async (cat: Category, dir: -1 | 1) => {
-    await upsertCategory({ ...cat, sortOrder: Math.max(1, cat.sortOrder + dir) });
+    try {
+      await upsertCategory({ ...cat, sortOrder: Math.max(1, cat.sortOrder + dir) });
+      flash('Category order saved.', 'success');
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Failed to update category.', 'error');
+    }
   };
 
   const handleAddBanner = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!bannerForm.title.trim()) return;
     if (!bannerForm.imageUrl.trim()) {
-      flash('Please upload or paste a banner image first.');
+      flash('Please upload or paste a banner image first.', 'error');
       return;
     }
     const clean: Banner = {
       ...bannerForm,
       id: bannerForm.id || `ban-${Date.now().toString(36)}`,
     };
+    setSavingBanner(true);
     try {
       await upsertBanner(clean);
       setBannerForm({ id: '', title: '', subtitle: '', imageUrl: '', ctaText: 'Browse Catalog', ctaLink: '/#catalog', sortOrder: banners.length + 2, active: true });
-      flash('Banner saved.');
+      flash('Banner saved.', 'success');
     } catch (err) {
-      flash(err instanceof Error ? err.message : 'Failed to save banner.');
+      flash(err instanceof Error ? err.message : 'Failed to save banner.', 'error');
+    } finally {
+      setSavingBanner(false);
     }
   };
 
@@ -358,12 +462,15 @@ export function AdminDashboardPage() {
         .map((s) => s.trim())
         .filter(Boolean),
     };
+    setSavingTutorial(true);
     try {
       await upsertTutorial(tut);
       setTutForm({ id: '', title: '', category: 'Getting Started', duration: '3:00', description: '', thumbnailUrl: '', videoUrl: '', stepsText: '' });
-      flash(tutForm.id ? 'Tutorial updated.' : 'Tutorial published.');
+      flash(tutForm.id ? 'Tutorial updated.' : 'Tutorial saved.', 'success');
     } catch (err) {
-      flash(err instanceof Error ? err.message : 'Failed to save tutorial.');
+      flash(err instanceof Error ? err.message : 'Failed to save tutorial.', 'error');
+    } finally {
+      setSavingTutorial(false);
     }
   };
 
@@ -372,10 +479,11 @@ export function AdminDashboardPage() {
     { id: 'products', label: 'Products', icon: Package },
     { id: 'categories', label: 'Categories', icon: Layers },
     { id: 'orders', label: 'Orders', icon: ShoppingBag },
-    { id: 'users', label: 'Users', icon: Users },
+    { id: 'users', label: 'Users & %', icon: Users },
     { id: 'banners', label: 'Banners', icon: ImageIcon },
     { id: 'tutorials', label: 'Tutorials', icon: Video },
     { id: 'support', label: 'Tickets', icon: MessageSquare },
+    { id: 'footer', label: 'Footer & Links', icon: Globe },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
@@ -404,40 +512,42 @@ export function AdminDashboardPage() {
             Admin Dashboard
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            Connected to live Cloud Firestore.
+            Edit any part of your store and click Save to apply live.
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          {!isDemoMode && (
-            <button
-              type="button"
-              onClick={async () => {
-                await seedFirestoreCatalog();
-                flash('Seeded initial catalog to Firestore.');
-              }}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs font-bold text-slate-700 dark:text-slate-200"
-            >
-              <Database className="h-3.5 w-3.5" />
-              Seed Catalog
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={async () => {
+        <button
+          type="button"
+          onClick={async () => {
+            try {
               await refreshAdminData();
-              flash('Dashboard refreshed.');
-            }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl ac-btn-gradient px-3.5 text-xs font-bold text-white"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Refresh
-          </button>
-        </div>
+              flash('Dashboard refreshed.', 'success');
+            } catch (err) {
+              flash(err instanceof Error ? err.message : 'Failed to refresh dashboard.', 'error');
+            }
+          }}
+          className="inline-flex h-9 self-start sm:self-auto items-center gap-1.5 rounded-xl ac-btn-gradient px-3.5 text-xs font-bold text-white"
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          Refresh
+        </button>
       </div>
 
+      {/* Prominent Sticky Success / Error Notice */}
       {notice && (
-        <div className="rounded-2xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-2.5 text-xs font-bold text-emerald-800 dark:text-emerald-200">
-          {notice}
+        <div
+          role="status"
+          className={`sticky top-16 sm:top-20 z-30 flex items-center gap-2.5 rounded-2xl border px-4 py-3 text-xs sm:text-sm font-bold shadow-lg ${
+            noticeTone === 'error'
+              ? 'border-red-300 dark:border-red-500/40 bg-red-50 dark:bg-red-950/95 text-red-800 dark:text-red-200'
+              : 'border-emerald-300 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/95 text-emerald-800 dark:text-emerald-200'
+          }`}
+        >
+          {noticeTone === 'error' ? (
+            <AlertCircle className="h-4 w-4 shrink-0" />
+          ) : (
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+          )}
+          <span className="flex-1">{notice}</span>
         </div>
       )}
 
@@ -665,7 +775,6 @@ export function AdminDashboardPage() {
                 ))}
               </div>
 
-              {/* Quick-Add Preset Buttons */}
               {editingProd.packages.length < 20 && (
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   {PACKAGE_PRESETS.map((preset) => (
@@ -767,72 +876,128 @@ export function AdminDashboardPage() {
                 Recent
               </label>
             </div>
-            <button type="submit" className="h-10 w-full rounded-xl ac-btn-gradient text-xs font-bold text-white flex items-center justify-center gap-1.5">
-              <Plus className="h-4 w-4" />
-              {editingProd.id ? 'Update Product' : 'Add Product'}
+            <button
+              type="submit"
+              disabled={savingProduct}
+              className="h-11 w-full rounded-xl ac-btn-gradient text-xs font-bold text-white flex items-center justify-center gap-1.5 disabled:opacity-60"
+            >
+              {editingProd.id ? <Save className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+              {savingProduct ? 'Saving Product...' : editingProd.id ? 'Save Changes' : 'Save Product'}
             </button>
           </form>
 
           <div className="lg:col-span-6 space-y-2.5">
-            {products.map((p) => {
-              const minPrice = p.packages.length > 0 ? Math.min(...p.packages.map((k) => k.discountedPrice)) : 0;
-              return (
-                <div key={p.id} className="ac-card flex items-center justify-between gap-3 rounded-2xl p-3.5">
-                  <div className="flex items-center gap-3 min-w-0">
-                    {p.imageUrl ? (
-                      <img
-                        src={p.imageUrl.startsWith('/src/assets/') ? `.${p.imageUrl}` : p.imageUrl}
-                        alt={p.name}
-                        referrerPolicy="no-referrer"
-                        className="h-11 w-11 shrink-0 rounded-xl object-cover bg-slate-900 border border-slate-200 dark:border-slate-700"
-                      />
-                    ) : (
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400">
-                        <Package className="h-4 w-4" />
+            {products.length > 0 && (
+              <div className="flex items-center justify-between gap-2 pb-1">
+                <span className="text-xs font-extrabold text-slate-600 dark:text-slate-300">
+                  {products.length} {products.length === 1 ? 'Product' : 'Products'}
+                </span>
+                {confirmClearProducts ? (
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-bold text-red-600 dark:text-red-400">Delete ALL products?</span>
+                    <button
+                      type="button"
+                      disabled={clearingProducts}
+                      onClick={handleClearAllProducts}
+                      className="h-8 rounded-lg bg-red-600 px-3 text-[11px] font-bold text-white disabled:opacity-60"
+                    >
+                      {clearingProducts ? 'Deleting...' : 'Yes, Clear All'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearProducts(false)}
+                      className="h-8 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 text-[11px] font-bold"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearProducts(true)}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 px-3 text-[11px] font-bold text-red-600 dark:text-red-300 hover:bg-red-100"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Clear All Products
+                  </button>
+                )}
+              </div>
+            )}
+
+            {products.length === 0 ? (
+              <div className="ac-card rounded-2xl p-8 text-center">
+                <Package className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" />
+                <p className="mt-2 font-display text-sm font-bold text-slate-700 dark:text-slate-200">No products yet</p>
+                <p className="mt-1 text-xs text-slate-500">Use the form to add your first real product.</p>
+              </div>
+            ) : (
+              products.map((p) => {
+                const minPrice = p.packages.length > 0 ? Math.min(...p.packages.map((k) => k.discountedPrice)) : 0;
+                return (
+                  <div key={p.id} className="ac-card flex items-center justify-between gap-3 rounded-2xl p-3.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      {p.imageUrl ? (
+                        <img
+                          src={p.imageUrl.startsWith('/src/assets/') ? `.${p.imageUrl}` : p.imageUrl}
+                          alt={p.name}
+                          referrerPolicy="no-referrer"
+                          className="h-11 w-11 shrink-0 rounded-xl object-cover bg-slate-900 border border-slate-200 dark:border-slate-700"
+                        />
+                      ) : (
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400">
+                          <Package className="h-4 w-4" />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="font-display text-sm font-extrabold text-slate-900 dark:text-white truncate">{p.name}</p>
+                        <p className="text-xs text-slate-500">
+                          {p.category} · From {formatMoney(minPrice, p.currency)} · {p.packages.length} plans
+                        </p>
                       </div>
-                    )}
-                    <div className="min-w-0">
-                      <p className="font-display text-sm font-extrabold text-slate-900 dark:text-white truncate">{p.name}</p>
-                      <p className="text-xs text-slate-500">
-                        {p.category} · From {formatMoney(minPrice, p.currency)} · {p.packages.length} plans
-                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingProd({
+                            id: p.id,
+                            name: p.name,
+                            category: p.category,
+                            description: p.description,
+                            imageUrl: p.imageUrl,
+                            imageStyle: p.imageStyle,
+                            currency: p.currency || 'USD',
+                            availability: p.availability,
+                            deliveryInfo: p.deliveryInfo,
+                            isPopular: p.isPopular,
+                            isRecent: p.isRecent,
+                            packages: p.packages.length > 0 ? packagesToRows(p.packages) : createDefaultPackageRows(),
+                          })
+                        }
+                        className="h-8 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 text-xs font-bold"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await deleteProduct(p.id);
+                            flash('Product deleted.', 'success');
+                          } catch (err) {
+                            flash(err instanceof Error ? err.message : 'Failed to delete product.', 'error');
+                          }
+                        }}
+                        aria-label="Delete product"
+                        className="flex h-8 w-8 items-center justify-center rounded-lg bg-red-50 dark:bg-red-500/15 text-red-600"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setEditingProd({
-                          id: p.id,
-                          name: p.name,
-                          category: p.category,
-                          description: p.description,
-                          imageUrl: p.imageUrl,
-                          imageStyle: p.imageStyle,
-                          currency: p.currency || 'USD',
-                          availability: p.availability,
-                          deliveryInfo: p.deliveryInfo,
-                          isPopular: p.isPopular,
-                          isRecent: p.isRecent,
-                          packages: p.packages.length > 0 ? packagesToRows(p.packages) : createDefaultPackageRows(),
-                        })
-                      }
-                      className="h-8 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 text-xs font-bold"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => deleteProduct(p.id).then(() => flash('Product deleted.'))}
-                      aria-label="Delete product"
-                      className="flex h-8 w-8 items-center justify-center rounded-lg bg-red-50 dark:bg-red-500/15 text-red-600"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
         </div>
       )}
@@ -848,8 +1013,9 @@ export function AdminDashboardPage() {
               placeholder="New category name"
               className="h-10 flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
             />
-            <button type="submit" className="h-10 rounded-xl ac-btn-gradient px-4 text-xs font-bold text-white whitespace-nowrap">
-              Add Category
+            <button type="submit" className="inline-flex h-10 items-center gap-1.5 rounded-xl ac-btn-gradient px-4 text-xs font-bold text-white whitespace-nowrap">
+              <Save className="h-3.5 w-3.5" />
+              Save Category
             </button>
           </form>
 
@@ -871,7 +1037,14 @@ export function AdminDashboardPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => deleteCategory(c.id).then(() => flash('Category removed.'))}
+                      onClick={async () => {
+                        try {
+                          await deleteCategory(c.id);
+                          flash('Category removed.', 'success');
+                        } catch (err) {
+                          flash(err instanceof Error ? err.message : 'Failed to remove category.', 'error');
+                        }
+                      }}
                       className="h-8 w-8 flex items-center justify-center rounded-lg bg-red-50 dark:bg-red-500/15 text-red-600"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -893,54 +1066,68 @@ export function AdminDashboardPage() {
             placeholder="Search orders by code, product, or email..."
             className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
           />
-          {filteredOrders.map((o) => (
-            <div key={o.id} className="ac-card rounded-2xl p-4 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span className="font-mono text-xs font-bold text-slate-500">{o.orderCode}</span>
-                  <h3 className="font-display text-sm font-extrabold text-slate-900 dark:text-white">
-                    {o.productName} — {o.packageLabel}
-                  </h3>
-                  <p className="text-xs text-slate-500">{o.userEmail || o.userId}</p>
+          {filteredOrders.length === 0 ? (
+            <div className="ac-card rounded-2xl p-8 text-center text-xs text-slate-500">No orders found.</div>
+          ) : (
+            filteredOrders.map((o) => (
+              <div key={o.id} className="ac-card rounded-2xl p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="font-mono text-xs font-bold text-slate-500">{o.orderCode}</span>
+                    <h3 className="font-display text-sm font-extrabold text-slate-900 dark:text-white">
+                      {o.productName} — {o.packageLabel}
+                    </h3>
+                    <p className="text-xs text-slate-500">{o.userEmail || o.userId}</p>
+                  </div>
+                  <span className="inline-flex items-center gap-1 font-display text-base font-extrabold text-blue-700 dark:text-blue-400 tabular-nums">
+                    <DollarSign className="h-4 w-4" />
+                    {o.price.toFixed(2)}
+                  </span>
                 </div>
-                <span className="inline-flex items-center gap-1 font-display text-base font-extrabold text-blue-700 dark:text-blue-400 tabular-nums">
-                  <DollarSign className="h-4 w-4" />
-                  {o.price.toFixed(2)}
-                </span>
-              </div>
 
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="text"
-                  placeholder="Delivery key / license code"
-                  value={deliveryDrafts[o.id] ?? o.deliveryCode ?? ''}
-                  onChange={(e) => setDeliveryDrafts((d) => ({ ...d, [o.id]: e.target.value }))}
-                  className="h-9 flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-mono"
-                />
-                <select
-                  value={o.status}
-                  onChange={(e) =>
-                    updateOrderStatus(o.id, e.target.value as OrderStatus, deliveryDrafts[o.id] ?? o.deliveryCode).then(() =>
-                      flash(`Order ${o.orderCode} marked ${e.target.value}.`)
-                    )
-                  }
-                  className="h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs font-bold"
-                >
-                  <option value="Pending">Pending</option>
-                  <option value="Processing">Processing</option>
-                  <option value="Completed">Completed</option>
-                  <option value="Cancelled">Cancelled</option>
-                  <option value="Refunded">Refunded</option>
-                </select>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    placeholder="Delivery key / license code"
+                    value={deliveryDrafts[o.id] ?? o.deliveryCode ?? ''}
+                    onChange={(e) => setDeliveryDrafts((d) => ({ ...d, [o.id]: e.target.value }))}
+                    className="h-9 flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-mono"
+                  />
+                  <select
+                    value={o.status}
+                    onChange={async (e) => {
+                      const nextStatus = e.target.value as OrderStatus;
+                      try {
+                        await updateOrderStatus(o.id, nextStatus, deliveryDrafts[o.id] ?? o.deliveryCode);
+                        flash(`Order ${o.orderCode} marked ${nextStatus}.`, 'success');
+                      } catch (err) {
+                        flash(err instanceof Error ? err.message : 'Failed to update order.', 'error');
+                      }
+                    }}
+                    className="h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs font-bold"
+                  >
+                    <option value="Pending">Pending</option>
+                    <option value="Processing">Processing</option>
+                    <option value="Completed">Completed</option>
+                    <option value="Cancelled">Cancelled</option>
+                    <option value="Refunded">Refunded</option>
+                  </select>
+                </div>
               </div>
-            </div>
-          ))}
+            ))
+          )}
         </div>
       )}
 
-      {/* USERS */}
+      {/* USERS & PER-USER DISCOUNT % */}
       {tab === 'users' && (
         <div className="space-y-3">
+          <div className="ac-card rounded-2xl p-3.5 text-xs text-slate-600 dark:text-slate-300 flex items-center gap-2">
+            <Percent className="h-4 w-4 text-[#e11d2e] shrink-0" />
+            <span>
+              Set a custom <strong>% discount (0–90%)</strong> for any user. That user automatically sees discounted prices across the entire store.
+            </span>
+          </div>
           <input
             type="text"
             value={userSearch}
@@ -948,27 +1135,94 @@ export function AdminDashboardPage() {
             placeholder="Search users by name, email, or Support ID..."
             className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
           />
-          {filteredUsers.map((u) => (
-            <div key={u.uid} className="ac-card flex items-center justify-between gap-3 rounded-2xl p-4">
-              <div className="min-w-0">
-                <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
-                  {u.fullName} <span className="font-mono text-[11px] text-slate-500">({u.supportId})</span>
-                </p>
-                <p className="text-xs text-slate-500 truncate">{u.email} · {u.role} · {u.diamondBalance} diamonds</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => toggleUserSuspended(u.uid, !u.isSuspended).then(() => flash('User status updated.'))}
-                className={`h-8 shrink-0 rounded-lg px-3 text-xs font-bold ${
-                  u.isSuspended
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-300'
-                }`}
-              >
-                {u.isSuspended ? 'Activate' : 'Suspend'}
-              </button>
+          {filteredUsers.length === 0 ? (
+            <div className="ac-card rounded-2xl p-8 text-center text-xs text-slate-500">
+              No registered users found yet.
             </div>
-          ))}
+          ) : (
+            filteredUsers.map((u) => {
+              const currentPct = Number(u.discountPercent) || 0;
+              const draftVal = discountDrafts[u.uid] ?? String(currentPct);
+              return (
+                <div key={u.uid} className="ac-card rounded-2xl p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-bold text-sm text-slate-900 dark:text-white truncate flex items-center gap-2">
+                        <span className="truncate">{u.fullName}</span>
+                        <span className="font-mono text-[11px] text-slate-500 shrink-0">({u.supportId})</span>
+                        {currentPct > 0 && (
+                          <span className="rounded-full bg-red-100 dark:bg-red-500/20 px-2 py-0.5 text-[10px] font-extrabold text-[#b9091b] dark:text-red-200 shrink-0">
+                            {currentPct}% OFF
+                          </span>
+                        )}
+                      </p>
+                      <p className="text-xs text-slate-500 truncate">{u.email} · {u.role}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await toggleUserSuspended(u.uid, !u.isSuspended);
+                          flash(`User ${u.isSuspended ? 'activated' : 'suspended'}.`, 'success');
+                        } catch (err) {
+                          flash(err instanceof Error ? err.message : 'Failed to update user status.', 'error');
+                        }
+                      }}
+                      className={`h-8 shrink-0 rounded-lg px-3 text-xs font-bold ${
+                        u.isSuspended
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-300'
+                      }`}
+                    >
+                      {u.isSuspended ? 'Activate' : 'Suspend'}
+                    </button>
+                  </div>
+
+                  {/* Per-user Discount Editor */}
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                      User Discount (%):
+                    </label>
+                    <div className="relative w-24">
+                      <input
+                        type="number"
+                        min={0}
+                        max={90}
+                        step="1"
+                        value={draftVal}
+                        onChange={(e) => setDiscountDrafts((prev) => ({ ...prev, [u.uid]: e.target.value }))}
+                        className="h-8 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-2.5 pr-6 text-xs font-bold tabular-nums"
+                      />
+                      <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400">
+                        %
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={savingDiscountUid === u.uid}
+                      onClick={async () => {
+                        const pct = Math.min(90, Math.max(0, Number(draftVal) || 0));
+                        setSavingDiscountUid(u.uid);
+                        try {
+                          await setUserDiscount(u.uid, pct);
+                          setDiscountDrafts((prev) => ({ ...prev, [u.uid]: String(pct) }));
+                          flash(`Saved ${pct}% discount for ${u.fullName}.`, 'success');
+                        } catch (err) {
+                          flash(err instanceof Error ? err.message : 'Failed to save user discount.', 'error');
+                        } finally {
+                          setSavingDiscountUid(null);
+                        }
+                      }}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg ac-btn-gradient px-3 text-xs font-bold text-white disabled:opacity-60"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      {savingDiscountUid === u.uid ? 'Saving...' : 'Save %'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
         </div>
       )}
 
@@ -1051,8 +1305,13 @@ export function AdminDashboardPage() {
                 placeholder="Or paste banner image URL"
               />
             </div>
-            <button type="submit" className="h-10 rounded-xl ac-btn-gradient text-xs font-bold text-white sm:col-span-2">
-              {bannerForm.id ? 'Update Banner' : 'Save Banner'}
+            <button
+              type="submit"
+              disabled={savingBanner}
+              className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl ac-btn-gradient text-xs font-bold text-white sm:col-span-2 disabled:opacity-60"
+            >
+              <Save className="h-4 w-4" />
+              {savingBanner ? 'Saving Banner...' : bannerForm.id ? 'Save Banner Changes' : 'Save Banner'}
             </button>
           </form>
 
@@ -1075,7 +1334,14 @@ export function AdminDashboardPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => deleteBanner(b.id).then(() => flash('Banner deleted.'))}
+                      onClick={async () => {
+                        try {
+                          await deleteBanner(b.id);
+                          flash('Banner deleted.', 'success');
+                        } catch (err) {
+                          flash(err instanceof Error ? err.message : 'Failed to delete banner.', 'error');
+                        }
+                      }}
                       aria-label="Delete banner"
                       className="h-8 w-8 flex items-center justify-center rounded-lg bg-red-50 dark:bg-red-500/15 text-red-600"
                     >
@@ -1163,8 +1429,13 @@ export function AdminDashboardPage() {
               onChange={(e) => setTutForm((f) => ({ ...f, stepsText: e.target.value }))}
               className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-xs"
             />
-            <button type="submit" className="h-10 w-full rounded-xl ac-btn-gradient text-xs font-bold text-white">
-              {tutForm.id ? 'Update Tutorial' : 'Publish Tutorial'}
+            <button
+              type="submit"
+              disabled={savingTutorial}
+              className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl ac-btn-gradient text-xs font-bold text-white disabled:opacity-60"
+            >
+              <Save className="h-4 w-4" />
+              {savingTutorial ? 'Saving Tutorial...' : tutForm.id ? 'Save Tutorial Changes' : 'Save Tutorial'}
             </button>
           </form>
 
@@ -1196,7 +1467,14 @@ export function AdminDashboardPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => deleteTutorial(t.id).then(() => flash('Tutorial removed.'))}
+                    onClick={async () => {
+                      try {
+                        await deleteTutorial(t.id);
+                        flash('Tutorial removed.', 'success');
+                      } catch (err) {
+                        flash(err instanceof Error ? err.message : 'Failed to remove tutorial.', 'error');
+                      }
+                    }}
                     aria-label="Delete tutorial"
                     className="h-8 w-8 flex items-center justify-center rounded-lg bg-red-50 dark:bg-red-500/15 text-red-600"
                   >
@@ -1212,139 +1490,304 @@ export function AdminDashboardPage() {
       {/* SUPPORT TICKETS */}
       {tab === 'support' && (
         <div className="space-y-3">
-          {tickets.map((t) => (
-            <div key={t.id} className="ac-card rounded-2xl p-4 space-y-2">
-              <div className="flex items-center justify-between">
-                <p className="font-bold text-sm">{t.subject}</p>
-                <span className="font-mono text-xs text-slate-500">{t.supportId}</span>
+          {tickets.length === 0 ? (
+            <div className="ac-card rounded-2xl p-8 text-center text-xs text-slate-500">No support tickets yet.</div>
+          ) : (
+            tickets.map((t) => (
+              <div key={t.id} className="ac-card rounded-2xl p-4 space-y-2">
+                <div className="flex items-center justify-between">
+                  <p className="font-bold text-sm">{t.subject}</p>
+                  <span className="font-mono text-xs text-slate-500">{t.supportId}</span>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-300">{t.message}</p>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    placeholder="Write reply..."
+                    value={replyDrafts[t.id] ?? t.adminReply ?? ''}
+                    onChange={(e) => setReplyDrafts((r) => ({ ...r, [t.id]: e.target.value }))}
+                    className="h-9 flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await replySupportTicket(t.id, 'Resolved', replyDrafts[t.id] || 'Resolved by support.');
+                        flash('Ticket reply saved & resolved.', 'success');
+                      } catch (err) {
+                        flash(err instanceof Error ? err.message : 'Failed to save ticket reply.', 'error');
+                      }
+                    }}
+                    className="h-9 rounded-xl ac-btn-gradient px-3 text-xs font-bold text-white"
+                  >
+                    Save & Resolve
+                  </button>
+                </div>
               </div>
-              <p className="text-xs text-slate-600 dark:text-slate-300">{t.message}</p>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  placeholder="Write reply..."
-                  value={replyDrafts[t.id] ?? t.adminReply ?? ''}
-                  onChange={(e) => setReplyDrafts((r) => ({ ...r, [t.id]: e.target.value }))}
-                  className="h-9 flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
-                />
-                <button
-                  type="button"
-                  onClick={() => replySupportTicket(t.id, 'Resolved', replyDrafts[t.id] || 'Resolved by support.').then(() => flash('Ticket resolved.'))}
-                  className="h-9 rounded-xl ac-btn-gradient px-3 text-xs font-bold text-white"
-                >
-                  Resolve
-                </button>
-              </div>
-            </div>
-          ))}
+            ))
+          )}
         </div>
       )}
 
-      {/* WEBSITE SETTINGS & ANNOUNCEMENTS */}
-      {tab === 'settings' && (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              setSavingSettings(true);
-              try {
-                const payload: SiteSettings = {
-                  ...settingsDraft,
-                  siteName: settingsDraft.siteName.trim().slice(0, 48) || 'ADMIN CHEATS',
-                  tagline: (settingsDraft.tagline || '').trim().slice(0, 120),
-                  domainLabel: (settingsDraft.domainLabel || '').trim().slice(0, 80),
-                  logoUrl: (settingsDraft.logoUrl || '').trim(),
-                  announcement: (settingsDraft.announcement || '').trim().slice(0, 400),
-                  footerDescription: (settingsDraft.footerDescription || '').trim().slice(0, 400),
-                  copyrightText: (settingsDraft.copyrightText || '').trim().slice(0, 140),
-                  searchPlaceholder: (settingsDraft.searchPlaceholder || '').trim().slice(0, 120),
-                  earnDiamondsPerDollar: Number(settingsDraft.earnDiamondsPerDollar) || 0,
-                  redeemRateDiamonds: Math.max(1, Number(settingsDraft.redeemRateDiamonds) || 1),
-                };
-                await updateSettings(payload);
-                flash('All website settings saved!');
-              } catch (err) {
-                flash(err instanceof Error ? err.message : 'Failed to save settings.');
-              } finally {
-                setSavingSettings(false);
-              }
-            }}
-            className="lg:col-span-8 ac-card rounded-3xl p-5 space-y-5"
-          >
-            {/* Brand & Logo */}
-            <div className="space-y-3">
-              <h2 className="font-display text-base font-extrabold text-slate-900 dark:text-white">
-                Brand, Logo & Footer
+      {/* FOOTER, BRAND & SOCIAL LINKS */}
+      {tab === 'footer' && (
+        <form
+          onSubmit={(e) => handleSaveSettings(e, 'Footer, logo & social links saved!')}
+          className="ac-card rounded-3xl p-5 space-y-6"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
+            <div>
+              <h2 className="font-display text-lg font-extrabold text-slate-900 dark:text-white">
+                Brand, Logo, Footer & Social Links
               </h2>
-              <ImageUploadField
-                label="Website Logo (Header & Footer)"
-                value={settingsDraft.logoUrl || ''}
-                onChange={(url) => setSettingsDraft((s) => ({ ...s, logoUrl: url }))}
-                folder="logos"
-                maxDim={320}
-                aspect="square"
-                placeholder="Or paste logo image URL"
-              />
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-500 mb-1">Website Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={settingsDraft.siteName}
-                    onChange={(e) => setSettingsDraft((s) => ({ ...s, siteName: e.target.value }))}
-                    placeholder="ADMIN CHEATS"
-                    className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-500 mb-1">Domain / Website Text</label>
-                  <input
-                    type="text"
-                    value={settingsDraft.domainLabel}
-                    onChange={(e) => setSettingsDraft((s) => ({ ...s, domainLabel: e.target.value }))}
-                    placeholder="admincheats.store"
-                    className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
-                  />
-                </div>
-              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Customize every heading, label, link, logo, and description on your website.
+              </p>
+            </div>
+            <button
+              type="submit"
+              disabled={savingSettings}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl ac-btn-gradient px-5 text-xs font-bold text-white disabled:opacity-60"
+            >
+              <Save className="h-4 w-4" />
+              {savingSettings ? 'Saving...' : 'Save Footer & Brand'}
+            </button>
+          </div>
+
+          {/* Brand & Logo */}
+          <div className="space-y-3">
+            <h3 className="font-display text-sm font-extrabold text-slate-900 dark:text-white">Brand & Logo</h3>
+            <ImageUploadField
+              label="Website Logo (Header & Footer)"
+              value={settingsDraft.logoUrl || ''}
+              onChange={(url) => setSettingsDraft((s) => ({ ...s, logoUrl: url }))}
+              folder="logos"
+              maxDim={320}
+              aspect="square"
+              placeholder="Leave blank for default ADMIN CHEATS logo, or paste URL"
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-[10px] font-bold text-slate-500 mb-1">Tagline (under logo in Footer)</label>
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">Website Name</label>
                 <input
                   type="text"
-                  value={settingsDraft.tagline}
-                  onChange={(e) => setSettingsDraft((s) => ({ ...s, tagline: e.target.value }))}
-                  placeholder="Gaming & digital products marketplace"
+                  required
+                  value={settingsDraft.siteName}
+                  onChange={(e) => setSettingsDraft((s) => ({ ...s, siteName: e.target.value }))}
+                  placeholder="ADMIN CHEATS"
                   className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-bold text-slate-500 mb-1">Footer Description</label>
-                <textarea
-                  rows={2}
-                  value={settingsDraft.footerDescription || ''}
-                  onChange={(e) => setSettingsDraft((s) => ({ ...s, footerDescription: e.target.value }))}
-                  placeholder="Choose a gaming product or digital license..."
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-bold text-slate-500 mb-1">Copyright Line (optional)</label>
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">Domain Label</label>
                 <input
                   type="text"
-                  value={settingsDraft.copyrightText || ''}
-                  onChange={(e) => setSettingsDraft((s) => ({ ...s, copyrightText: e.target.value }))}
-                  placeholder={`© ${new Date().getFullYear()} ${settingsDraft.siteName || 'ADMIN CHEATS'}. All rights reserved.`}
+                  value={settingsDraft.domainLabel || ''}
+                  onChange={(e) => setSettingsDraft((s) => ({ ...s, domainLabel: e.target.value }))}
+                  placeholder="admincheats.store"
                   className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
                 />
               </div>
             </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-500 mb-1">Tagline (under logo in Footer)</label>
+              <input
+                type="text"
+                value={settingsDraft.tagline || ''}
+                onChange={(e) => setSettingsDraft((s) => ({ ...s, tagline: e.target.value }))}
+                placeholder="Gaming & digital products marketplace"
+                className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-500 mb-1">Footer Description</label>
+              <textarea
+                rows={2}
+                value={settingsDraft.footerDescription || ''}
+                onChange={(e) => setSettingsDraft((s) => ({ ...s, footerDescription: e.target.value }))}
+                placeholder="Choose a gaming product or digital license..."
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-500 mb-1">Copyright Line</label>
+              <input
+                type="text"
+                value={settingsDraft.copyrightText || ''}
+                onChange={(e) => setSettingsDraft((s) => ({ ...s, copyrightText: e.target.value }))}
+                placeholder={`© ${new Date().getFullYear()} ${settingsDraft.siteName || 'ADMIN CHEATS'}. All rights reserved.`}
+                className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+              />
+            </div>
+          </div>
 
-            {/* Home Page Texts */}
-            <div className="space-y-3 border-t border-slate-100 dark:border-slate-800 pt-4">
+          {/* Footer Menu Headings & Labels */}
+          <div className="space-y-3 border-t border-slate-100 dark:border-slate-800 pt-5">
+            <h3 className="font-display text-sm font-extrabold text-slate-900 dark:text-white">
+              Footer Headings & Link Labels
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">Column 1 Heading</label>
+                <input
+                  type="text"
+                  value={settingsDraft.footerExploreTitle || ''}
+                  onChange={(e) => setSettingsDraft((s) => ({ ...s, footerExploreTitle: e.target.value }))}
+                  placeholder="Explore"
+                  className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">Column 2 Heading</label>
+                <input
+                  type="text"
+                  value={settingsDraft.footerAccountTitle || ''}
+                  onChange={(e) => setSettingsDraft((s) => ({ ...s, footerAccountTitle: e.target.value }))}
+                  placeholder="Your Account"
+                  className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">Browse Products Label</label>
+                <input
+                  type="text"
+                  value={settingsDraft.footerBrowseLabel || ''}
+                  onChange={(e) => setSettingsDraft((s) => ({ ...s, footerBrowseLabel: e.target.value }))}
+                  placeholder="Browse Products"
+                  className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">Tutorials Label</label>
+                <input
+                  type="text"
+                  value={settingsDraft.footerTutorialsLabel || ''}
+                  onChange={(e) => setSettingsDraft((s) => ({ ...s, footerTutorialsLabel: e.target.value }))}
+                  placeholder="Guides & Tutorials"
+                  className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">My Account Label</label>
+                <input
+                  type="text"
+                  value={settingsDraft.footerAccountLabel || ''}
+                  onChange={(e) => setSettingsDraft((s) => ({ ...s, footerAccountLabel: e.target.value }))}
+                  placeholder="My Account"
+                  className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">Order History Label</label>
+                <input
+                  type="text"
+                  value={settingsDraft.footerOrdersLabel || ''}
+                  onChange={(e) => setSettingsDraft((s) => ({ ...s, footerOrdersLabel: e.target.value }))}
+                  placeholder="Order History"
+                  className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">Customer Support Label</label>
+                <input
+                  type="text"
+                  value={settingsDraft.footerSupportLabel || ''}
+                  onChange={(e) => setSettingsDraft((s) => ({ ...s, footerSupportLabel: e.target.value }))}
+                  placeholder="Customer Support"
+                  className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Social Media & Contact Links */}
+          <div className="space-y-3 border-t border-slate-100 dark:border-slate-800 pt-5">
+            <div>
               <h3 className="font-display text-sm font-extrabold text-slate-900 dark:text-white">
-                Home Page Text
+                Social Media & Contact Links
               </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Leave any link blank to hide that card on the website.
+              </p>
+            </div>
+
+            {[
+              { label: 'Instagram', urlKey: 'instagramUrl', subKey: 'instagramSub', urlPlaceholder: 'https://instagram.com/...', subPlaceholder: 'Visit our profile' },
+              { label: 'Telegram', urlKey: 'telegramUrl', subKey: 'telegramSub', urlPlaceholder: 'https://t.me/...', subPlaceholder: 'Join our channel' },
+              { label: 'WhatsApp', urlKey: 'whatsappUrl', subKey: 'whatsappSub', urlPlaceholder: 'https://wa.me/...', subPlaceholder: 'Chat with support' },
+              { label: 'Discord', urlKey: 'discordUrl', subKey: 'discordSub', urlPlaceholder: 'https://discord.gg/...', subPlaceholder: 'Join our community' },
+              { label: 'YouTube', urlKey: 'youtubeUrl', subKey: 'youtubeSub', urlPlaceholder: 'https://youtube.com/...', subPlaceholder: 'Watch tutorials' },
+              { label: 'Support Email', urlKey: 'supportEmail', subKey: 'emailSub', urlPlaceholder: 'support@yourdomain.com', subPlaceholder: 'Send us a message' },
+            ].map((item) => (
+              <div key={item.urlKey} className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-500 mb-1">{item.label} Link</label>
+                  <input
+                    type="text"
+                    value={(settingsDraft[item.urlKey as keyof SiteSettings] as string) || ''}
+                    onChange={(e) => setSettingsDraft((s) => ({ ...s, [item.urlKey]: e.target.value }))}
+                    placeholder={item.urlPlaceholder}
+                    className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-500 mb-1">{item.label} Subtitle</label>
+                  <input
+                    type="text"
+                    value={(settingsDraft[item.subKey as keyof SiteSettings] as string) || ''}
+                    onChange={(e) => setSettingsDraft((s) => ({ ...s, [item.subKey]: e.target.value }))}
+                    placeholder={item.subPlaceholder}
+                    className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                  />
+                </div>
+              </div>
+            ))}
+
+            <div>
+              <label className="block text-[10px] font-bold text-slate-500 mb-1">Facebook Link (Footer)</label>
+              <input
+                type="text"
+                value={settingsDraft.facebookUrl || ''}
+                onChange={(e) => setSettingsDraft((s) => ({ ...s, facebookUrl: e.target.value }))}
+                placeholder="https://facebook.com/..."
+                className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={savingSettings}
+            className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl ac-btn-gradient text-sm font-bold text-white disabled:opacity-60"
+          >
+            <Save className="h-4 w-4" />
+            {savingSettings ? 'Saving Changes...' : 'Save Footer, Brand & Links'}
+          </button>
+        </form>
+      )}
+
+      {/* SETTINGS & DISCOUNTS */}
+      {tab === 'settings' && (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          <form
+            onSubmit={(e) => handleSaveSettings(e, 'Website settings saved!')}
+            className="lg:col-span-7 ac-card rounded-3xl p-5 space-y-5 h-fit"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-base font-extrabold text-slate-900 dark:text-white">
+                Store Settings & Discounts
+              </h2>
+              <button
+                type="submit"
+                disabled={savingSettings}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl ac-btn-gradient px-4 text-xs font-bold text-white disabled:opacity-60"
+              >
+                <Save className="h-3.5 w-3.5" />
+                {savingSettings ? 'Saving...' : 'Save'}
+              </button>
+            </div>
+
+            <div className="space-y-3">
               <div>
                 <label className="block text-[10px] font-bold text-slate-500 mb-1">
                   Top Announcement Banner (leave blank to hide)
@@ -1353,7 +1796,7 @@ export function AdminDashboardPage() {
                   type="text"
                   value={settingsDraft.announcement || ''}
                   onChange={(e) => setSettingsDraft((s) => ({ ...s, announcement: e.target.value }))}
-                  placeholder="Special offer or welcome message..."
+                  placeholder="Optional welcome message or promo..."
                   className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
                 />
               </div>
@@ -1367,90 +1810,31 @@ export function AdminDashboardPage() {
                   className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
                 />
               </div>
-            </div>
-
-            {/* Social Media & Contact Links */}
-            <div className="space-y-3 border-t border-slate-100 dark:border-slate-800 pt-4">
-              <div>
-                <h3 className="font-display text-sm font-extrabold text-slate-900 dark:text-white">
-                  Social Media & Contact Links
-                </h3>
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/50 p-3.5 space-y-1.5">
+                <label className="block text-xs font-extrabold text-slate-800 dark:text-white">
+                  Global Storewide Discount (%)
+                </label>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Leave any link blank to hide that card on the website.
+                  Applies to every visitor (0 = off). For individual users, set their VIP % in the <strong>Users & %</strong> tab.
                 </p>
-              </div>
-
-              {[
-                { label: 'Instagram', urlKey: 'instagramUrl', subKey: 'instagramSub', urlPlaceholder: 'https://instagram.com/...', subPlaceholder: 'Visit our profile' },
-                { label: 'Telegram', urlKey: 'telegramUrl', subKey: 'telegramSub', urlPlaceholder: 'https://t.me/...', subPlaceholder: 'Join our channel' },
-                { label: 'WhatsApp', urlKey: 'whatsappUrl', subKey: 'whatsappSub', urlPlaceholder: 'https://wa.me/...', subPlaceholder: 'Chat with support' },
-                { label: 'Discord', urlKey: 'discordUrl', subKey: 'discordSub', urlPlaceholder: 'https://discord.gg/...', subPlaceholder: 'Join our community' },
-                { label: 'YouTube', urlKey: 'youtubeUrl', subKey: 'youtubeSub', urlPlaceholder: 'https://youtube.com/...', subPlaceholder: 'Watch tutorials' },
-                { label: 'Support Email', urlKey: 'supportEmail', subKey: 'emailSub', urlPlaceholder: 'support@yourdomain.com', subPlaceholder: 'Send us a message' },
-              ].map((item) => (
-                <div key={item.urlKey} className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-500 mb-1">{item.label} Link</label>
-                    <input
-                      type="text"
-                      value={(settingsDraft[item.urlKey as keyof SiteSettings] as string) || ''}
-                      onChange={(e) => setSettingsDraft((s) => ({ ...s, [item.urlKey]: e.target.value }))}
-                      placeholder={item.urlPlaceholder}
-                      className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-500 mb-1">{item.label} Subtitle</label>
-                    <input
-                      type="text"
-                      value={(settingsDraft[item.subKey as keyof SiteSettings] as string) || ''}
-                      onChange={(e) => setSettingsDraft((s) => ({ ...s, [item.subKey]: e.target.value }))}
-                      placeholder={item.subPlaceholder}
-                      className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
-                    />
-                  </div>
-                </div>
-              ))}
-
-              <div>
-                <label className="block text-[10px] font-bold text-slate-500 mb-1">Facebook Link (Footer)</label>
-                <input
-                  type="text"
-                  value={settingsDraft.facebookUrl || ''}
-                  onChange={(e) => setSettingsDraft((s) => ({ ...s, facebookUrl: e.target.value }))}
-                  placeholder="https://facebook.com/..."
-                  className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
-                />
-              </div>
-            </div>
-
-            {/* Reward Settings */}
-            <div className="space-y-2.5 border-t border-slate-100 dark:border-slate-800 pt-4">
-              <h3 className="font-display text-sm font-extrabold text-slate-900 dark:text-white">
-                Diamond Reward Settings
-              </h3>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-[10px] font-bold text-slate-500">Earn Diamonds / $1</label>
+                <div className="relative w-32 pt-1">
                   <input
                     type="number"
                     min={0}
-                    max={1000}
-                    value={settingsDraft.earnDiamondsPerDollar}
-                    onChange={(e) => setSettingsDraft((s) => ({ ...s, earnDiamondsPerDollar: Number(e.target.value) }))}
-                    className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+                    max={90}
+                    step="1"
+                    value={settingsDraft.globalDiscountPercent ?? 0}
+                    onChange={(e) =>
+                      setSettingsDraft((s) => ({
+                        ...s,
+                        globalDiscountPercent: Math.min(90, Math.max(0, Number(e.target.value) || 0)),
+                      }))
+                    }
+                    className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-3 pr-8 text-sm font-bold tabular-nums"
                   />
-                </div>
-                <div>
-                  <label className="text-[10px] font-bold text-slate-500">Redeem Diamonds</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={10000}
-                    value={settingsDraft.redeemRateDiamonds}
-                    onChange={(e) => setSettingsDraft((s) => ({ ...s, redeemRateDiamonds: Number(e.target.value) }))}
-                    className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
-                  />
+                  <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 pt-1 text-xs font-bold text-slate-400">
+                    %
+                  </span>
                 </div>
               </div>
             </div>
@@ -1458,9 +1842,10 @@ export function AdminDashboardPage() {
             <button
               type="submit"
               disabled={savingSettings}
-              className="h-11 w-full rounded-xl ac-btn-gradient text-xs font-bold text-white disabled:opacity-60"
+              className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl ac-btn-gradient text-xs font-bold text-white disabled:opacity-60"
             >
-              {savingSettings ? 'Saving Settings...' : 'Save All Website Settings'}
+              <Save className="h-4 w-4" />
+              {savingSettings ? 'Saving Settings...' : 'Save Settings'}
             </button>
           </form>
 
@@ -1472,16 +1857,16 @@ export function AdminDashboardPage() {
                 await publishAnnouncement(annTitle, annMessage);
                 setAnnTitle('');
                 setAnnMessage('');
-                flash('Announcement broadcast to all users.');
+                flash('Announcement published & saved.', 'success');
               } catch (err) {
-                flash(err instanceof Error ? err.message : 'Failed to publish announcement.');
+                flash(err instanceof Error ? err.message : 'Failed to publish announcement.', 'error');
               }
             }}
-            className="lg:col-span-4 ac-card rounded-3xl p-5 space-y-3 h-fit"
+            className="lg:col-span-5 ac-card rounded-3xl p-5 space-y-3 h-fit"
           >
             <h2 className="font-display text-base font-extrabold">Publish Announcement</h2>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Sends a notification to all users and updates the top announcement banner.
+              Sends a notification to all users and sets the top announcement banner.
             </p>
             <input
               type="text"
@@ -1499,8 +1884,9 @@ export function AdminDashboardPage() {
               placeholder="Write your marketplace announcement..."
               className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-xs"
             />
-            <button type="submit" className="h-10 w-full rounded-xl bg-[#e11d2e] text-xs font-bold text-white hover:bg-red-600 transition">
-              Broadcast Notification
+            <button type="submit" className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-[#e11d2e] text-xs font-bold text-white hover:bg-red-600 transition">
+              <Save className="h-3.5 w-3.5" />
+              Save & Broadcast
             </button>
           </form>
         </div>

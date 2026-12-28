@@ -3,13 +3,20 @@ import { ArrowLeft, Clock, ShieldCheck } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ContactChannelModal, getContactChannels } from '../components/ContactChannels';
 import { ProductArtwork } from '../components/ProductArtwork';
+import { useAuth } from '../hooks/useAuth';
 import { useMarketplace } from '../hooks/useMarketplace';
-import { formatMoney } from '../utils/currency';
+import { applyDiscount, effectiveExtraDiscount, formatMoney } from '../utils/currency';
 
 export function ProductDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { profile } = useAuth();
   const { products, settings } = useMarketplace();
+
+  const userPct = Number(profile?.discountPercent) || 0;
+  const globalPct = Number(settings.globalDiscountPercent) || 0;
+  const extraDiscount = effectiveExtraDiscount(userPct, globalPct);
+  const isVipDiscount = userPct >= globalPct && userPct > 0;
 
   const product = useMemo(() => products.find((p) => p.id === id), [products, id]);
   const [showContact, setShowContact] = useState(false);
@@ -106,35 +113,53 @@ export function ProductDetailPage() {
           </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
-          {product.packages.map((pkg) => (
-            <div
-              key={pkg.id}
-              className="relative flex flex-col justify-between rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-[#0f172a]/70 p-3 sm:p-4 text-left min-h-[90px]"
-            >
-              <div className="flex items-start justify-between gap-2 w-full">
-                <span className="font-display text-xs sm:text-sm font-extrabold uppercase tracking-tight text-slate-900 dark:text-white truncate">
-                  {pkg.label}
-                </span>
-                {pkg.discountPercent > 0 && (
-                  <span className="shrink-0 rounded-full bg-[#ffe9a8] px-2 py-0.5 text-[10px] font-bold text-[#7a4a00] whitespace-nowrap">
-                    {pkg.discountPercent}% OFF
-                  </span>
-                )}
-              </div>
+        {extraDiscount > 0 && (
+          <div className="mb-3.5 rounded-2xl border border-red-200 dark:border-red-500/30 bg-red-50/90 dark:bg-red-500/10 px-3.5 py-2 text-xs font-bold text-[#b9091b] dark:text-red-200">
+            {isVipDiscount
+              ? `Your VIP ${extraDiscount}% OFF discount is applied automatically!`
+              : `Storewide ${extraDiscount}% OFF discount is applied automatically!`}
+          </div>
+        )}
 
-              <div className="mt-4 flex flex-wrap items-baseline justify-end gap-x-1.5 gap-y-0.5 tabular-nums">
-                {pkg.originalPrice > pkg.discountedPrice && (
-                  <span className="text-xs sm:text-sm font-semibold text-emerald-700/75 dark:text-emerald-400/70 line-through decoration-red-500/80">
-                    {formatMoney(pkg.originalPrice, product.currency)}
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
+          {product.packages.map((pkg) => {
+            const basePrice = pkg.discountedPrice;
+            const finalPrice = extraDiscount > 0 ? applyDiscount(basePrice, extraDiscount) : basePrice;
+            const strikePrice = extraDiscount > 0 ? basePrice : pkg.originalPrice;
+            const displayPct = extraDiscount > 0 ? extraDiscount : pkg.discountPercent;
+            return (
+              <div
+                key={pkg.id}
+                className="relative flex flex-col justify-between rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-[#0f172a]/70 p-3 sm:p-4 text-left min-h-[90px]"
+              >
+                <div className="flex items-start justify-between gap-2 w-full">
+                  <span className="font-display text-xs sm:text-sm font-extrabold uppercase tracking-tight text-slate-900 dark:text-white truncate">
+                    {pkg.label}
                   </span>
-                )}
-                <span className="font-display text-base sm:text-xl font-extrabold text-blue-700 dark:text-blue-400">
-                  {formatMoney(pkg.discountedPrice, product.currency)}
-                </span>
+                  {displayPct > 0 && (
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold whitespace-nowrap ${
+                      extraDiscount > 0
+                        ? 'bg-red-100 text-[#b9091b] dark:bg-red-500/20 dark:text-red-200'
+                        : 'bg-[#ffe9a8] text-[#7a4a00]'
+                    }`}>
+                      {isVipDiscount && extraDiscount > 0 ? `VIP ${displayPct}%` : `${displayPct}% OFF`}
+                    </span>
+                  )}
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-baseline justify-end gap-x-1.5 gap-y-0.5 tabular-nums">
+                  {strikePrice > finalPrice && (
+                    <span className="text-xs sm:text-sm font-semibold text-emerald-700/75 dark:text-emerald-400/70 line-through decoration-red-500/80">
+                      {formatMoney(strikePrice, product.currency)}
+                    </span>
+                  )}
+                  <span className="font-display text-base sm:text-xl font-extrabold text-blue-700 dark:text-blue-400">
+                    {formatMoney(finalPrice, product.currency)}
+                  </span>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         {/* Futuristic Neon Glassmorphism BUY NOW Button */}

@@ -41,7 +41,7 @@ export function AccountPage() {
             Your ADMIN CHEATS Account
           </h1>
           <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-            Sign in to view your Support ID, Order History, Diamond Wallet, and notifications.
+            Sign in to view your Support ID, personal discounts, and notifications.
           </p>
           <div className="mt-6 flex flex-col gap-2.5">
             <Link to="/login" className="inline-flex h-11 items-center justify-center rounded-xl ac-btn-gradient text-sm font-bold text-white">
