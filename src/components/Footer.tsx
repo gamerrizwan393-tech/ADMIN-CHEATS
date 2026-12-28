@@ -1,4 +1,4 @@
-import { ArrowRight, ChevronRight, Globe, ShieldCheck } from 'lucide-react';
+import { ArrowRight, ChevronRight, Globe } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useMarketplace } from '../hooks/useMarketplace';
 import { BrandEmblem } from './BrandLogo';
@@ -32,14 +32,15 @@ export function Footer() {
             <p className="mt-3 text-sm text-slate-600 dark:text-slate-300 max-w-sm leading-relaxed">
               Choose a gaming product or digital license, select your package duration, and track every purchase together in one account.
             </p>
-            <a
-              href="#top"
+            <button
+              type="button"
+              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
               className="mt-4 inline-flex items-center gap-2 rounded-full border border-red-200 dark:border-red-500/30 bg-red-50/70 dark:bg-red-500/10 px-3.5 py-1.5 text-xs font-semibold text-[#e11d2e] dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-500/20 transition"
             >
               <Globe className="h-3.5 w-3.5" />
               {settings.domainLabel}
               <ArrowRight className="h-3.5 w-3.5" />
-            </a>
+            </button>
           </div>
 
           {/* Explore Column */}
@@ -89,28 +90,6 @@ export function Footer() {
               </li>
             </ul>
           </div>
-        </div>
-
-        {/* Payment & Order Updates Callout */}
-        <div className="mt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-red-200/70 dark:border-red-500/25 bg-red-50/75 dark:bg-red-500/10 p-4">
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white dark:bg-slate-900 text-[#e11d2e] shadow-sm">
-              <ShieldCheck className="h-5 w-5" />
-            </span>
-            <div>
-              <p className="text-sm font-bold text-slate-900 dark:text-white">Payment & order updates</p>
-              <p className="text-xs text-slate-600 dark:text-slate-300">
-                Track license delivery, status changes, and reward credits in Order History.
-              </p>
-            </div>
-          </div>
-          <Link
-            to="/history"
-            className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#e11d2e] px-5 text-xs font-bold text-white shadow-sm hover:bg-red-600 transition whitespace-nowrap"
-          >
-            View History
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
         </div>
 
         {/* Copyright + Social Links */}

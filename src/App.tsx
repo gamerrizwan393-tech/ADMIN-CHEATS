@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AdminDashboardPage } from './admin/AdminDashboardPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProvider } from './hooks/useAuth';
@@ -31,7 +31,7 @@ export default function App() {
       <ThemeProvider>
         <AuthProvider>
           <MarketplaceProvider>
-            <BrowserRouter>
+            <HashRouter>
               <ScrollToTop />
               <Routes>
                 <Route path="/" element={<MainLayout><HomePage /></MainLayout>} />
@@ -49,7 +49,7 @@ export default function App() {
                 <Route path="/admin" element={<MainLayout hideFooter><AdminDashboardPage /></MainLayout>} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
-            </BrowserRouter>
+            </HashRouter>
           </MarketplaceProvider>
         </AuthProvider>
       </ThemeProvider>

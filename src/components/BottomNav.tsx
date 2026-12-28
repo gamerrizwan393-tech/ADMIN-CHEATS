@@ -1,8 +1,14 @@
-import { History, Home, Phone, PlaySquare, Plus, User } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ExternalLink, History, Home, Phone, PlaySquare, Plus, User, X } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
+import { useMarketplace } from '../hooks/useMarketplace';
+import { getContactChannels } from './ContactChannels';
 
 export function BottomNav() {
   const { pathname } = useLocation();
+  const { settings } = useMarketplace();
+  const [helpOpen, setHelpOpen] = useState(false);
+  const channels = useMemo(() => getContactChannels(settings), [settings]);
 
   const isActive = (target: string) => {
     if (target === '/') return pathname === '/' || pathname.startsWith('/product/');
@@ -11,9 +17,56 @@ export function BottomNav() {
 
   return (
     <>
+      {/* Backdrop when Need help? quick menu is open */}
+      {helpOpen && (
+        <div
+          className="fixed inset-0 z-30"
+          onClick={() => setHelpOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Floating Need help? quick menu (WhatsApp, Telegram, Discord) */}
+      {helpOpen && (
+        <div
+          role="dialog"
+          aria-label="Contact support channels"
+          className="fixed bottom-[134px] right-3.5 sm:right-6 z-40 w-[236px] rounded-2xl ac-card p-2.5 shadow-2xl animate-ac-fade space-y-1.5"
+        >
+          <p className="px-2 pt-0.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Need help? Reach us on
+          </p>
+          {channels.map((ch) => {
+            const Icon = ch.icon;
+            return (
+              <a
+                key={ch.id}
+                href={ch.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setHelpOpen(false)}
+                className={`flex items-center justify-between gap-2.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white dark:bg-[#0f172a] px-2.5 py-2 transition ${ch.hoverClass}`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg shadow-sm ${ch.badgeClass}`}>
+                    <Icon className="h-4 w-4" />
+                  </span>
+                  <span className="font-display text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                    {ch.name}
+                  </span>
+                </span>
+                <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              </a>
+            );
+          })}
+        </div>
+      )}
+
       {/* Floating Support Trigger matching screenshots */}
-      <Link
-        to="/support"
+      <button
+        type="button"
+        onClick={() => setHelpOpen((prev) => !prev)}
+        aria-expanded={helpOpen}
         className="fixed bottom-[82px] right-3.5 sm:right-6 z-40 inline-flex items-center gap-2 group focus-visible:outline-none"
         aria-label="Customer support - Need help?"
       >
@@ -21,9 +74,9 @@ export function BottomNav() {
           Need help?
         </span>
         <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#e11d2e] text-white shadow-xl shadow-red-600/35 ring-2 ring-white/80 dark:ring-slate-900 transition-transform group-hover:scale-105">
-          <Phone className="h-5 w-5 fill-current" />
+          {helpOpen ? <X className="h-5 w-5" /> : <Phone className="h-5 w-5 fill-current" />}
         </span>
-      </Link>
+      </button>
 
       {/* Fixed Floating Translucent Bottom Nav Bar */}
       <div className="fixed bottom-2.5 left-0 right-0 z-40 flex justify-center px-3 pointer-events-none">

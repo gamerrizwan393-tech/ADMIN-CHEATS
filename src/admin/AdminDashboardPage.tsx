@@ -6,20 +6,21 @@ import {
   DollarSign,
   Image as ImageIcon,
   Layers,
+  MailCheck,
   MessageSquare,
   Package,
   Plus,
   RefreshCw,
   Settings,
-  ShieldAlert,
   ShieldCheck,
   ShoppingBag,
   Trash2,
   Users,
   Video,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Navigate } from 'react-router-dom';
 import { buildStandardPackages } from '../assets/seedData';
+import { BOOTSTRAP_ADMIN_EMAIL } from '../firebase/config';
 import { useAuth } from '../hooks/useAuth';
 import { useMarketplace } from '../hooks/useMarketplace';
 import type { Banner, Category, OrderStatus, Product, SiteSettings, Tutorial } from '../types';
@@ -27,7 +28,7 @@ import type { Banner, Category, OrderStatus, Product, SiteSettings, Tutorial } f
 type AdminTab = 'overview' | 'products' | 'categories' | 'orders' | 'users' | 'banners' | 'tutorials' | 'support' | 'settings';
 
 export function AdminDashboardPage() {
-  const { profile, isAdmin, isDemoMode, enterDemoMode } = useAuth();
+  const { profile, firebaseUser, authReady, isAdmin, isDemoMode, resendVerification, refreshProfile } = useAuth();
   const {
     products,
     categories,
@@ -113,32 +114,66 @@ export function AdminDashboardPage() {
   const [deliveryDrafts, setDeliveryDrafts] = useState<Record<string, string>>({});
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
 
-  if (!profile || !isAdmin) {
+  const [verifySent, setVerifySent] = useState(false);
+  const [verifyError, setVerifyError] = useState('');
+
+  if (!authReady) {
+    return null;
+  }
+
+  const isUnverifiedAdminEmail = Boolean(
+    !isDemoMode &&
+      firebaseUser &&
+      !firebaseUser.emailVerified &&
+      firebaseUser.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
+  );
+
+  if (isUnverifiedAdminEmail) {
     return (
       <div className="mx-auto max-w-md py-10 text-center animate-ac-fade">
         <div className="ac-card rounded-3xl p-7">
-          <ShieldAlert className="mx-auto h-11 w-11 text-[#e11d2e]" />
+          <MailCheck className="mx-auto h-11 w-11 text-amber-500" />
           <h1 className="mt-3 font-display text-2xl font-extrabold text-slate-900 dark:text-white">
-            Admin Access Required
+            Verify Your Email
           </h1>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-            This dashboard is restricted to authorized ADMIN CHEATS administrators verified by Firebase Authentication.
+            Verify <strong>{firebaseUser?.email}</strong> to unlock this dashboard.
           </p>
+          {verifyError && (
+            <p className="mt-3 text-xs font-semibold text-red-600 dark:text-red-400">{verifyError}</p>
+          )}
           <div className="mt-5 flex flex-col gap-2.5">
-            <Link to="/login" className="inline-flex h-11 items-center justify-center rounded-xl ac-btn-gradient text-sm font-bold text-white">
-              Sign In as Admin
-            </Link>
             <button
               type="button"
-              onClick={() => enterDemoMode(true)}
+              disabled={verifySent}
+              onClick={async () => {
+                setVerifyError('');
+                try {
+                  await resendVerification();
+                  setVerifySent(true);
+                } catch (err) {
+                  setVerifyError(err instanceof Error ? err.message : 'Unable to send email.');
+                }
+              }}
+              className="h-11 rounded-xl ac-btn-gradient text-sm font-bold text-white disabled:opacity-60"
+            >
+              {verifySent ? 'Verification Email Sent' : 'Send Verification Email'}
+            </button>
+            <button
+              type="button"
+              onClick={() => refreshProfile()}
               className="h-10 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
-              Preview Admin Dashboard (Demo Mode)
+              I&apos;ve Verified — Refresh
             </button>
           </div>
         </div>
       </div>
     );
+  }
+
+  if (!profile || !isAdmin) {
+    return <Navigate to="/" replace />;
   }
 
   const pendingOrders = allOrders.filter((o) => o.status === 'Pending').length;
@@ -277,7 +312,7 @@ export function AdminDashboardPage() {
             Admin Dashboard
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            {isDemoMode ? 'Demo Admin Mode — changes persist locally.' : 'Connected to live Cloud Firestore.'}
+            Connected to live Cloud Firestore.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -685,7 +720,7 @@ export function AdminDashboardPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {banners.map((b) => (
               <div key={b.id} className="ac-card overflow-hidden rounded-2xl">
-                <img src={b.imageUrl} alt={b.title} referrerPolicy="no-referrer" className="h-32 w-full object-cover" />
+                <img src={b.imageUrl.startsWith('/src/assets/') ? `.${b.imageUrl}` : b.imageUrl} alt={b.title} referrerPolicy="no-referrer" className="h-32 w-full object-cover" />
                 <div className="p-3 flex items-center justify-between">
                   <p className="font-bold text-sm truncate">{b.title}</p>
                   <button

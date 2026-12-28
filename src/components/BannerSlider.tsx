@@ -28,7 +28,7 @@ export function BannerSlider({ banners }: { banners: Banner[] }) {
     <div className="relative overflow-hidden rounded-3xl ac-card shadow-sm">
       <div className="relative aspect-[16/8.2] sm:aspect-[16/6.2] lg:aspect-[16/5] w-full overflow-hidden bg-slate-950">
         <img
-          src={current.imageUrl}
+          src={current.imageUrl.startsWith('/src/assets/') ? `.${current.imageUrl}` : current.imageUrl}
           alt={current.title}
           referrerPolicy="no-referrer"
           className="h-full w-full object-cover transition-opacity duration-500"
@@ -57,12 +57,16 @@ export function BannerSlider({ banners }: { banners: Banner[] }) {
             {current.ctaText && (
               <div className="mt-3 sm:mt-5">
                 {current.ctaLink?.startsWith('/#') ? (
-                  <a
-                    href={current.ctaLink.slice(1)}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetId = current.ctaLink?.slice(2) || '';
+                      document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth' });
+                    }}
                     className="inline-flex h-9 sm:h-10 items-center justify-center rounded-xl bg-[#e11d2e] px-4 sm:px-5 text-xs sm:text-sm font-bold text-white shadow-lg shadow-red-600/30 hover:bg-red-600 transition whitespace-nowrap"
                   >
                     {current.ctaText}
-                  </a>
+                  </button>
                 ) : (
                   <Link
                     to={current.ctaLink || '/'}

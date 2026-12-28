@@ -1,11 +1,13 @@
 import type { Banner, Category, DiamondTransaction, NotificationItem, Order, Product, ProductPackage, SiteSettings, SupportRequest, Tutorial } from '../types';
 
-export const IMG_BANNER_MAIN = '/src/assets/images/banner_main_esports_1798431104210.jpg';
-export const IMG_BANNER_VIP = '/src/assets/images/banner_rewards_vip_1798431106272.jpg';
-export const IMG_PROD_APEX = '/src/assets/images/prod_apex_client_1798431106405.jpg';
-export const IMG_PROD_CRIMSON = '/src/assets/images/prod_crimson_aim_1798431105730.jpg';
-export const IMG_PROD_PC = '/src/assets/images/prod_pc_suite_1798431107023.jpg';
-export const IMG_PROD_GUILD = '/src/assets/images/prod_guild_lion_1798431107208.jpg';
+import IMG_BANNER_MAIN from './images/banner_main_esports_1798431104210.jpg';
+import IMG_BANNER_VIP from './images/banner_rewards_vip_1798431106272.jpg';
+import IMG_PROD_APEX from './images/prod_apex_client_1798431106405.jpg';
+import IMG_PROD_CRIMSON from './images/prod_crimson_aim_1798431105730.jpg';
+import IMG_PROD_PC from './images/prod_pc_suite_1798431107023.jpg';
+import IMG_PROD_GUILD from './images/prod_guild_lion_1798431107208.jpg';
+
+export { IMG_BANNER_MAIN, IMG_BANNER_VIP, IMG_PROD_APEX, IMG_PROD_CRIMSON, IMG_PROD_PC, IMG_PROD_GUILD };
 
 export function buildStandardPackages(baseDayPrice: number, discountPercent: number): ProductPackage[] {
   const tiers = [

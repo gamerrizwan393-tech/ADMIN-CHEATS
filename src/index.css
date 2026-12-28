@@ -57,19 +57,156 @@
   transform: scale(0.97);
 }
 
+@property --ac-neon-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes ac-neon-spin {
+  to {
+    --ac-neon-angle: 360deg;
+  }
+}
+
+@keyframes ac-neon-pulse {
+  0%, 100% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.42),
+      inset 0 -4px 0 rgba(2, 6, 23, 0.85),
+      inset 0 0 22px rgba(56, 189, 248, 0.28),
+      0 14px 30px -8px rgba(2, 6, 23, 0.82),
+      0 0 22px -2px rgba(6, 182, 212, 0.72),
+      0 0 42px -6px rgba(139, 92, 246, 0.68);
+  }
+  50% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.52),
+      inset 0 -4px 0 rgba(2, 6, 23, 0.85),
+      inset 0 0 28px rgba(139, 92, 246, 0.34),
+      0 16px 34px -8px rgba(2, 6, 23, 0.85),
+      0 0 30px 0 rgba(56, 189, 248, 0.85),
+      0 0 54px -4px rgba(168, 85, 247, 0.80);
+  }
+}
+
+@keyframes ac-neon-ripple {
+  0% {
+    opacity: 0.9;
+    transform: translate(-50%, -50%) scale(0.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(2.8);
+  }
+}
+
 .ac-btn-buy-gloss {
-  background: linear-gradient(180deg, #ff3e4e 0%, #e11d2e 48%, #b90b1d 100%);
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  border: 2px solid transparent;
+  background-image:
+    linear-gradient(180deg, rgba(30, 41, 68, 0.94) 0%, rgba(13, 20, 38, 0.96) 52%, rgba(7, 11, 24, 0.98) 100%),
+    conic-gradient(
+      from var(--ac-neon-angle),
+      #06b6d4 0%,
+      #38bdf8 14%,
+      #2563eb 28%,
+      #7c3aed 48%,
+      #c084fc 60%,
+      #3b82f6 76%,
+      #06b6d4 100%
+    );
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.38),
-    inset 0 -3px 0 rgba(120, 4, 15, 0.45),
-    0 10px 24px -6px rgba(225, 29, 46, 0.55);
-  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), filter 160ms ease;
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    inset 0 -3px 0 rgba(2, 6, 23, 0.82),
+    inset 0 0 18px rgba(56, 189, 248, 0.16),
+    0 10px 26px -6px rgba(2, 6, 23, 0.72),
+    0 0 16px -4px rgba(6, 182, 212, 0.48),
+    0 0 28px -8px rgba(139, 92, 246, 0.42);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75), 0 0 12px rgba(56, 189, 248, 0.45);
+  animation: ac-neon-spin 3.2s linear infinite;
+  transition:
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 220ms ease,
+    filter 220ms ease;
 }
-.ac-btn-buy-gloss:hover {
-  filter: brightness(1.05);
+
+.ac-btn-buy-gloss::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.08) 28%,
+    rgba(125, 211, 252, 0.45) 50%,
+    rgba(192, 132, 252, 0.28) 68%,
+    transparent 100%
+  );
+  transform: translateX(-160%) skewX(-22deg);
+  pointer-events: none;
+  z-index: 1;
 }
-.ac-btn-buy-gloss:active {
-  transform: scale(0.97);
+
+.ac-btn-buy-gloss::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 140px;
+  height: 140px;
+  border-radius: 9999px;
+  background: radial-gradient(
+    circle,
+    rgba(56, 189, 248, 0.78) 0%,
+    rgba(99, 102, 241, 0.52) 40%,
+    rgba(168, 85, 247, 0.22) 65%,
+    transparent 75%
+  );
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.15);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.ac-btn-buy-gloss:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.035);
+  filter: brightness(1.12);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8), 0 0 18px rgba(125, 211, 252, 0.75);
+  animation: ac-neon-spin 1.9s linear infinite, ac-neon-pulse 1.8s ease-in-out infinite;
+}
+
+.ac-btn-buy-gloss:hover:not(:disabled)::before {
+  transform: translateX(310%) skewX(-22deg);
+  transition: transform 720ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ac-btn-buy-gloss:active:not(:disabled) {
+  transform: translateY(1px) scale(0.965);
+  filter: brightness(1.18);
+  box-shadow:
+    inset 0 2px 6px rgba(2, 6, 23, 0.85),
+    inset 0 -1px 0 rgba(2, 6, 23, 0.75),
+    inset 0 0 24px rgba(56, 189, 248, 0.36),
+    0 4px 14px -4px rgba(2, 6, 23, 0.75),
+    0 0 26px -2px rgba(6, 182, 212, 0.82),
+    0 0 40px -6px rgba(168, 85, 247, 0.72);
+}
+
+.ac-btn-buy-gloss.is-rippling::after {
+  animation: ac-neon-ripple 560ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.ac-btn-buy-gloss:disabled {
+  animation: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 -2px 0 rgba(2, 6, 23, 0.65);
 }
 
 .ac-bottom-nav {

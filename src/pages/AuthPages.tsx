@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, Lock, Mail, ShieldCheck, User } from 'lucide-react';
+import { Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { BrandEmblem } from '../components/BrandLogo';
+import { BOOTSTRAP_ADMIN_EMAIL } from '../firebase/config';
 import { useAuth } from '../hooks/useAuth';
 
 export function LoginPage() {
@@ -26,7 +27,9 @@ export function LoginPage() {
     setLoading(true);
     try {
       await login(email, password);
-      navigate(redirectTo);
+      const target =
+        email.trim().toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase() ? '/admin' : redirectTo;
+      navigate(target);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in.');
     } finally {
@@ -112,29 +115,16 @@ export function LoginPage() {
           <p className="text-center text-xs text-slate-500 dark:text-slate-400">
             Explore without Firebase Email/Password setup:
           </p>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                enterDemoMode(false);
-                navigate(redirectTo);
-              }}
-              className="h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition"
-            >
-              Demo User
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                enterDemoMode(true);
-                navigate('/admin');
-              }}
-              className="inline-flex h-10 items-center justify-center gap-1 rounded-xl border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 text-xs font-bold text-[#e11d2e] dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-500/20 transition"
-            >
-              <ShieldCheck className="h-3.5 w-3.5" />
-              Demo Admin
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              enterDemoMode();
+              navigate(redirectTo);
+            }}
+            className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition"
+          >
+            Demo User
+          </button>
         </div>
 
         <p className="mt-5 text-center text-xs text-slate-600 dark:text-slate-400">

@@ -44,7 +44,7 @@ export function ProductArtwork({
     return (
       <div className={`relative overflow-hidden bg-slate-950 ${rounded} ${className}`}>
         <img
-          src={product.imageUrl}
+          src={product.imageUrl.startsWith('/src/assets/') ? `.${product.imageUrl}` : product.imageUrl}
           alt={product.name}
           referrerPolicy="no-referrer"
           loading="lazy"

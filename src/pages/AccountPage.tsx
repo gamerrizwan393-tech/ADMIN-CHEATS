@@ -1,14 +1,10 @@
 import React, { useState } from 'react';
 import {
   Bell,
-  Box,
   Check,
   ChevronRight,
-  Coins,
   Copy,
-  Diamond,
   Headphones,
-  History,
   LogOut,
   MailCheck,
   ShieldCheck,
@@ -17,14 +13,13 @@ import {
   X,
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
-import { DiamondWalletCard } from '../components/DiamondWalletCard';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { useAuth } from '../hooks/useAuth';
 import { useMarketplace } from '../hooks/useMarketplace';
 
 export function AccountPage() {
   const { profile, firebaseUser, isDemoMode, isAdmin, logout, resendVerification, updateUserProfile } = useAuth();
-  const { orders, diamondTxs, unreadNotificationsCount } = useMarketplace();
+  const { unreadNotificationsCount } = useMarketplace();
   const navigate = useNavigate();
 
   const [copied, setCopied] = useState(false);
@@ -63,16 +58,6 @@ export function AccountPage() {
       </div>
     );
   }
-
-  const lifetimeOrders = Math.max(profile.lifetimeOrders || 0, orders.length);
-  const totalSpending =
-    orders.length > 0
-      ? orders.filter((o) => o.status !== 'Cancelled' && o.status !== 'Refunded').reduce((acc, o) => acc + o.price, 0)
-      : profile.totalSpent || 0;
-  const availableDiamonds = Math.max(
-    profile.diamondBalance || 0,
-    diamondTxs.reduce((acc, t) => acc + t.amount, 0)
-  );
 
   const copySupportId = async () => {
     try {
@@ -171,48 +156,6 @@ export function AccountPage() {
         </button>
       </div>
 
-      {/* Three Stat Cards matching Screenshot 5 */}
-      <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
-        <div className="rounded-2xl border border-slate-200/80 dark:border-slate-700/60 bg-white dark:bg-[#131c31] p-3.5 text-center shadow-sm">
-          <span className="mx-auto flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-            <Box className="h-4 w-4" />
-          </span>
-          <p className="mt-2 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            Lifetime Orders
-          </p>
-          <p className="mt-1 font-display text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white tabular-nums">
-            {lifetimeOrders}
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-violet-200/80 dark:border-violet-500/30 bg-violet-50/70 dark:bg-violet-500/12 p-3.5 text-center shadow-sm">
-          <span className="mx-auto flex h-9 w-9 items-center justify-center rounded-full bg-violet-100 dark:bg-violet-500/20 text-violet-700 dark:text-violet-300">
-            <Coins className="h-4 w-4" />
-          </span>
-          <p className="mt-2 text-[10px] font-bold uppercase tracking-wider text-violet-700/80 dark:text-violet-200/80">
-            Total Spending
-          </p>
-          <p className="mt-1 font-display text-lg sm:text-xl font-extrabold text-violet-800 dark:text-violet-300 tabular-nums">
-            ${totalSpending.toFixed(2)}
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-emerald-200/80 dark:border-emerald-500/30 bg-emerald-50/80 dark:bg-emerald-500/12 p-3.5 text-center shadow-sm">
-          <span className="mx-auto flex h-9 w-9 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
-            <Diamond className="h-4 w-4" />
-          </span>
-          <p className="mt-2 text-[10px] font-bold uppercase tracking-wider text-emerald-700/80 dark:text-emerald-200/80">
-            Available Rewards
-          </p>
-          <p className="mt-1 font-display text-lg sm:text-xl font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
-            {availableDiamonds}
-          </p>
-        </div>
-      </div>
-
-      {/* Diamond Wallet Section */}
-      <DiamondWalletCard balance={availableDiamonds} transactions={diamondTxs} />
-
       {/* Install App Button (Hidden when standalone) */}
       <PWAInstallButton />
 
@@ -247,26 +190,6 @@ export function AccountPage() {
           </span>
           <ChevronRight className="h-4 w-4 text-slate-400" />
         </button>
-
-        <Link to="/history" className="flex items-center justify-between px-4 py-3.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition">
-          <span className="flex items-center gap-3 text-sm font-bold text-slate-800 dark:text-slate-100">
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-red-50 dark:bg-red-500/15 text-[#e11d2e]">
-              <History className="h-4 w-4" />
-            </span>
-            Order History
-          </span>
-          <ChevronRight className="h-4 w-4 text-slate-400" />
-        </Link>
-
-        <Link to="/rewards" className="flex items-center justify-between px-4 py-3.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition">
-          <span className="flex items-center gap-3 text-sm font-bold text-slate-800 dark:text-slate-100">
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-300">
-              <Diamond className="h-4 w-4" />
-            </span>
-            Diamond Rewards
-          </span>
-          <ChevronRight className="h-4 w-4 text-slate-400" />
-        </Link>
 
         <Link to="/notifications" className="flex items-center justify-between px-4 py-3.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition">
           <span className="flex items-center gap-3 text-sm font-bold text-slate-800 dark:text-slate-100">

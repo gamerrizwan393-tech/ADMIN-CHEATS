@@ -27,11 +27,11 @@ const DEMO_USER_STORAGE = 'ac-demo-user';
 
 const DEFAULT_DEMO_USER: UserProfile = {
   uid: 'demo-user-01',
-  fullName: 'Rizwan Gamer',
-  username: 'rizwan_ff',
+  fullName: 'Demo Player',
+  username: 'demo_player',
   email: 'demo@admincheats.store',
   supportId: 'AC-DEMO92',
-  role: 'admin',
+  role: 'user',
   isSuspended: false,
   walletBalance: 12.5,
   diamondBalance: 79,
@@ -54,7 +54,7 @@ interface AuthContextValue {
   resetPassword: (email: string) => Promise<void>;
   resendVerification: () => Promise<void>;
   updateUserProfile: (patch: { fullName: string; username: string; avatarUrl?: string }) => Promise<void>;
-  enterDemoMode: (asAdmin?: boolean) => void;
+  enterDemoMode: () => void;
   exitDemoMode: () => void;
   refreshProfile: () => Promise<void>;
 }
@@ -117,7 +117,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const savedDemo = localStorage.getItem(DEMO_USER_STORAGE);
       if (savedDemo) {
         const parsed = JSON.parse(savedDemo) as UserProfile;
-        setProfile(parsed);
+        setProfile({ ...parsed, role: 'user' });
         setIsDemoMode(true);
       }
     } catch {
@@ -169,11 +169,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const isAdmin = Boolean(
-    profile &&
-      (isDemoMode
-        ? profile.role === 'admin'
-        : profile.role === 'admin' ||
-          (firebaseUser?.emailVerified && firebaseUser.email === BOOTSTRAP_ADMIN_EMAIL))
+    !isDemoMode &&
+      firebaseUser &&
+      firebaseUser.emailVerified &&
+      firebaseUser.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
   );
 
   const login = async (email: string, password: string) => {
@@ -284,12 +283,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const enterDemoMode = (asAdmin = false) => {
+  const enterDemoMode = () => {
     const demo: UserProfile = {
       ...DEFAULT_DEMO_USER,
-      role: asAdmin ? 'admin' : 'user',
-      fullName: asAdmin ? 'Rizwan (Demo Admin)' : 'Demo Player',
-      email: asAdmin ? 'admin-demo@admincheats.store' : 'demo@admincheats.store',
+      role: 'user',
+      fullName: 'Demo Player',
+      email: 'demo@admincheats.store',
     };
     setProfile(demo);
     setIsDemoMode(true);
@@ -311,10 +310,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const refreshProfile = async () => {
-    if (firebaseUser) {
-      await firebaseUser.reload();
-      const loaded = await loadOrCreateProfile(firebaseUser);
-      setProfile(loaded);
+    if (auth.currentUser) {
+      await auth.currentUser.reload();
+      await auth.currentUser.getIdToken(true);
+      setFirebaseUser(auth.currentUser);
+      const loaded = await loadOrCreateProfile(auth.currentUser);
+      setProfile({ ...loaded });
     }
   };
 
