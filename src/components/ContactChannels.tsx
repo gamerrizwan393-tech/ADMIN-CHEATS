@@ -11,7 +11,7 @@ export interface ContactChannel {
   hoverClass: string;
 }
 
-function safeExternalUrl(raw: string | undefined, fallback: string): string {
+export function safeExternalUrl(raw: string | undefined, fallback: string): string {
   const candidate = (raw || '').trim();
   if (!candidate) return fallback;
   try {
@@ -50,6 +50,42 @@ export function getContactChannels(settings: SiteSettings): ContactChannel[] {
       name: 'Discord',
       subtitle: 'Open a Discord ticket',
       href: safeExternalUrl(settings.discordUrl, 'https://discord.com'),
+      icon: Headphones,
+      badgeClass: 'bg-indigo-500 text-white shadow-indigo-500/25',
+      hoverClass: 'hover:border-indigo-300 dark:hover:border-indigo-500/50 hover:bg-indigo-50/70 dark:hover:bg-indigo-500/10',
+    },
+  ];
+}
+
+/**
+ * Returns dedicated Customer Support channels configured separately in Admin Panel,
+ * falling back to the main social/community links if a support link is left blank.
+ */
+export function getSupportChannels(settings: SiteSettings): ContactChannel[] {
+  return [
+    {
+      id: 'whatsapp',
+      name: 'WhatsApp Support',
+      subtitle: 'Instant support chat',
+      href: safeExternalUrl(settings.supportWhatsappUrl, safeExternalUrl(settings.whatsappUrl, 'https://whatsapp.com')),
+      icon: MessageCircle,
+      badgeClass: 'bg-emerald-500 text-white shadow-emerald-500/25',
+      hoverClass: 'hover:border-emerald-300 dark:hover:border-emerald-500/50 hover:bg-emerald-50/70 dark:hover:bg-emerald-500/10',
+    },
+    {
+      id: 'telegram',
+      name: 'Telegram Support',
+      subtitle: 'Official support desk',
+      href: safeExternalUrl(settings.supportTelegramUrl, safeExternalUrl(settings.telegramUrl, 'https://t.me')),
+      icon: Send,
+      badgeClass: 'bg-sky-500 text-white shadow-sky-500/25',
+      hoverClass: 'hover:border-sky-300 dark:hover:border-sky-500/50 hover:bg-sky-50/70 dark:hover:bg-sky-500/10',
+    },
+    {
+      id: 'discord',
+      name: 'Discord Support',
+      subtitle: 'Open a support ticket',
+      href: safeExternalUrl(settings.supportDiscordUrl, safeExternalUrl(settings.discordUrl, 'https://discord.com')),
       icon: Headphones,
       badgeClass: 'bg-indigo-500 text-white shadow-indigo-500/25',
       hoverClass: 'hover:border-indigo-300 dark:hover:border-indigo-500/50 hover:bg-indigo-50/70 dark:hover:bg-indigo-500/10',

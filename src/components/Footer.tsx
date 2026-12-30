@@ -2,6 +2,7 @@ import { ArrowRight, ChevronRight, Globe } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useMarketplace } from '../hooks/useMarketplace';
 import { BrandEmblem } from './BrandLogo';
+import { getSupportChannels, safeExternalUrl } from './ContactChannels';
 
 export function Footer() {
   const { settings } = useMarketplace();
@@ -11,13 +12,15 @@ export function Footer() {
   const lastWord = parts.length > 1 ? parts[parts.length - 1] : '';
 
   const socials = [
-    { label: 'Facebook', href: settings.facebookUrl?.trim(), short: 'FB' },
-    { label: 'Instagram', href: settings.instagramUrl?.trim(), short: 'IG' },
-    { label: 'YouTube', href: settings.youtubeUrl?.trim(), short: 'YT' },
-    { label: 'Telegram', href: settings.telegramUrl?.trim(), short: 'TG' },
-    { label: 'WhatsApp', href: settings.whatsappUrl?.trim(), short: 'WA' },
-    { label: 'Discord', href: settings.discordUrl?.trim(), short: 'DC' },
+    { label: 'Facebook', href: safeExternalUrl(settings.facebookUrl, ''), short: 'FB' },
+    { label: 'Instagram', href: safeExternalUrl(settings.instagramUrl, ''), short: 'IG' },
+    { label: 'YouTube', href: safeExternalUrl(settings.youtubeUrl, ''), short: 'YT' },
+    { label: 'Telegram', href: safeExternalUrl(settings.telegramUrl, ''), short: 'TG' },
+    { label: 'WhatsApp', href: safeExternalUrl(settings.whatsappUrl, ''), short: 'WA' },
+    { label: 'Discord', href: safeExternalUrl(settings.discordUrl, ''), short: 'DC' },
   ].filter((s): s is { label: string; href: string; short: string } => Boolean(s.href));
+
+  const supportChannels = getSupportChannels(settings);
 
   const footerDescription =
     settings.footerDescription?.trim() ||
@@ -27,11 +30,11 @@ export function Footer() {
     settings.copyrightText?.trim() || `© ${new Date().getFullYear()} ${siteName}. All rights reserved.`;
 
   return (
-    <footer className="mt-10 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1528] pb-32 md:pb-12 pt-8">
+    <footer className="mt-10 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1528] pb-36 md:pb-12 pt-8">
       <div className="mx-auto max-w-7xl px-4 sm:px-6">
         <div className="grid grid-cols-1 gap-8 md:grid-cols-12">
           {/* Brand Column */}
-          <div className="md:col-span-5">
+          <div className="md:col-span-4">
             <div className="flex items-center gap-3">
               <BrandEmblem size={42} logoUrl={settings.logoUrl} alt={siteName} />
               <div>
@@ -64,7 +67,7 @@ export function Footer() {
           </div>
 
           {/* Explore Column */}
-          <div className="md:col-span-3">
+          <div className="md:col-span-2">
             <h4 className="font-display text-xs font-extrabold tracking-wider text-slate-900 dark:text-white uppercase">
               {settings.footerExploreTitle?.trim() || 'Explore'}
             </h4>
@@ -85,7 +88,7 @@ export function Footer() {
           </div>
 
           {/* Your Account Column */}
-          <div className="md:col-span-4">
+          <div className="md:col-span-3">
             <h4 className="font-display text-xs font-extrabold tracking-wider text-slate-900 dark:text-white uppercase">
               {settings.footerAccountTitle?.trim() || 'Your Account'}
             </h4>
@@ -103,11 +106,39 @@ export function Footer() {
                 </Link>
               </li>
               <li>
-                <Link to="/support" className="flex items-center justify-between py-2.5 text-sm text-slate-600 dark:text-slate-300 hover:text-[#e11d2e] transition">
-                  <span>{settings.footerSupportLabel?.trim() || 'Customer Support'}</span>
+                <Link to="/add-money" className="flex items-center justify-between py-2.5 text-sm text-slate-600 dark:text-slate-300 hover:text-[#e11d2e] transition">
+                  <span>Add Money / Wallet</span>
                   <ChevronRight className="h-4 w-4 text-slate-400" />
                 </Link>
               </li>
+            </ul>
+          </div>
+
+          {/* Dedicated Support Column */}
+          <div className="md:col-span-3">
+            <h4 className="font-display text-xs font-extrabold tracking-wider text-slate-900 dark:text-white uppercase">
+              Support
+            </h4>
+            <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800/80">
+              <li>
+                <Link to="/support" className="flex items-center justify-between py-2.5 text-sm font-semibold text-[#e11d2e] dark:text-red-400 hover:underline transition">
+                  <span>{settings.footerSupportLabel?.trim() || 'Customer Support'}</span>
+                  <ChevronRight className="h-4 w-4" />
+                </Link>
+              </li>
+              {supportChannels.map((ch) => (
+                <li key={ch.id}>
+                  <a
+                    href={ch.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-between py-2.5 text-sm text-slate-600 dark:text-slate-300 hover:text-[#e11d2e] transition"
+                  >
+                    <span>{ch.name}</span>
+                    <ChevronRight className="h-4 w-4 text-slate-400" />
+                  </a>
+                </li>
+              ))}
             </ul>
           </div>
         </div>

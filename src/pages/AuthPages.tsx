@@ -52,14 +52,15 @@ export function LoginPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (!email.includes('@') || password.length < 6) {
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail.includes('@') || password.length < 6) {
       setError('Enter a valid email address and password (minimum 6 characters).');
       return;
     }
     setLoading(true);
     try {
-      await login(email, password);
-      const target = isAdminEmail(email) ? '/admin' : redirectTo;
+      await login(trimmedEmail, password);
+      const target = isAdminEmail(trimmedEmail) ? '/admin' : redirectTo;
       navigate(target);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in.');
@@ -184,7 +185,7 @@ export function LoginPage() {
 }
 
 export function RegisterPage() {
-  const { register, loginWithGoogle } = useAuth();
+  const { register, loginWithGoogle, profile, authReady, isAdmin } = useAuth();
   const { settings } = useMarketplace();
   const navigate = useNavigate();
 
@@ -197,6 +198,12 @@ export function RegisterPage() {
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (authReady && profile && !loading && !googleLoading) {
+      navigate(isAdmin ? '/admin' : '/account', { replace: true });
+    }
+  }, [authReady, profile, isAdmin, loading, googleLoading, navigate]);
 
   const handleGoogleSignUp = async () => {
     setError('');

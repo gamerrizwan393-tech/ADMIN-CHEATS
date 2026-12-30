@@ -1,4 +1,4 @@
-import { Bell, Moon, ShieldCheck, Sun, User } from 'lucide-react';
+import { Bell, Moon, ShieldCheck, Sun, User, Wallet } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useMarketplace } from '../hooks/useMarketplace';
@@ -35,7 +35,18 @@ export function Header() {
           </Link>
         </nav>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {profile && (
+            <Link
+              to="/add-money"
+              title="Add Money / Wallet"
+              aria-label="Wallet Balance"
+              className="inline-flex h-9 sm:h-10 items-center gap-1 rounded-full border border-blue-200 dark:border-blue-500/35 bg-blue-50 dark:bg-blue-500/15 px-2.5 sm:px-3 text-[11px] sm:text-xs font-extrabold text-blue-700 dark:text-blue-200 hover:bg-blue-100 dark:hover:bg-blue-500/25 transition whitespace-nowrap tabular-nums"
+            >
+              <Wallet className="h-3.5 w-3.5 shrink-0" />
+              <span>৳{(Number(profile.walletBalance) || 0).toFixed(0)}</span>
+            </Link>
+          )}
           {isAdmin && (
             <Link
               to="/admin"

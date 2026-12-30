@@ -172,7 +172,7 @@ service cloud.firestore {
         && isValidId(data.userId)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
         && data.message is string && data.message.size() >= 1 && data.message.size() <= 400
-        && data.type in ['order', 'reward', 'announcement', 'support']
+        && data.type in ['order', 'reward', 'announcement', 'support', 'payment']
         && data.read is bool;
     }
 
@@ -201,6 +201,9 @@ service cloud.firestore {
           'whatsappUrl', 'whatsappSub', 'telegramUrl', 'telegramSub',
           'discordUrl', 'discordSub', 'instagramUrl', 'instagramSub',
           'youtubeUrl', 'youtubeSub', 'facebookUrl', 'supportEmail', 'emailSub',
+          'supportWhatsappUrl', 'supportTelegramUrl', 'supportDiscordUrl',
+          'bkashNumber', 'bkashAccountType', 'nagadNumber', 'nagadAccountType',
+          'paymentInstructions', 'minAddMoneyAmount',
           'updatedAt'
         ])
         && data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 60
@@ -212,8 +215,67 @@ service cloud.firestore {
         && (!('copyrightText' in data) || (data.copyrightText is string && data.copyrightText.size() <= 160))
         && (!('searchPlaceholder' in data) || (data.searchPlaceholder is string && data.searchPlaceholder.size() <= 140))
         && (!('globalDiscountPercent' in data) || (data.globalDiscountPercent is number && data.globalDiscountPercent >= 0 && data.globalDiscountPercent <= 90))
+        && (!('supportWhatsappUrl' in data) || (data.supportWhatsappUrl is string && data.supportWhatsappUrl.size() <= 300))
+        && (!('supportTelegramUrl' in data) || (data.supportTelegramUrl is string && data.supportTelegramUrl.size() <= 300))
+        && (!('supportDiscordUrl' in data) || (data.supportDiscordUrl is string && data.supportDiscordUrl.size() <= 300))
+        && (!('bkashNumber' in data) || (data.bkashNumber is string && data.bkashNumber.size() <= 32))
+        && (!('bkashAccountType' in data) || (data.bkashAccountType is string && data.bkashAccountType.size() <= 40))
+        && (!('nagadNumber' in data) || (data.nagadNumber is string && data.nagadNumber.size() <= 32))
+        && (!('nagadAccountType' in data) || (data.nagadAccountType is string && data.nagadAccountType.size() <= 40))
+        && (!('paymentInstructions' in data) || (data.paymentInstructions is string && data.paymentInstructions.size() <= 600))
+        && (!('minAddMoneyAmount' in data) || (data.minAddMoneyAmount is number && data.minAddMoneyAmount >= 1 && data.minAddMoneyAmount <= 100000))
         && (!('earnDiamondsPerDollar' in data) || (data.earnDiamondsPerDollar is number && data.earnDiamondsPerDollar >= 0 && data.earnDiamondsPerDollar <= 1000))
         && (!('redeemRateDiamonds' in data) || (data.redeemRateDiamonds is number && data.redeemRateDiamonds >= 0 && data.redeemRateDiamonds <= 10000));
+    }
+
+    function isValidPaymentRequest(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'method', 'provider', 'amount', 'currency',
+          'transactionId', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'userEmail', 'userName', 'supportId',
+          'method', 'provider', 'amount', 'currency',
+          'senderNumber', 'transactionId', 'status',
+          'adminNote', 'reviewedBy', 'reviewedAt', 'gatewayRef',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 120))
+        && (!('userName' in data) || (data.userName is string && data.userName.size() <= 80))
+        && (!('supportId' in data) || (data.supportId is string && data.supportId.size() <= 24))
+        && data.method in ['bKash', 'Nagad']
+        && data.provider in ['manual', 'bkash_api', 'nagad_api']
+        && data.amount is number && data.amount > 0 && data.amount <= 1000000
+        && data.currency == 'BDT'
+        && (!('senderNumber' in data) || (data.senderNumber is string && data.senderNumber.size() <= 24))
+        && data.transactionId is string && data.transactionId.size() >= 4 && data.transactionId.size() <= 40 && data.transactionId.matches('^[A-Z0-9]+$')
+        && data.status in ['Pending', 'Approved', 'Rejected']
+        && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 300))
+        && (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 120))
+        && (!('gatewayRef' in data) || (data.gatewayRef is string && data.gatewayRef.size() <= 120));
+    }
+
+    function isValidWalletTx(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'type', 'method', 'amount', 'currency',
+          'balanceAfter', 'description', 'referenceId', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'type', 'method', 'amount', 'currency',
+          'balanceAfter', 'description', 'referenceId', 'transactionId', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && data.type in ['deposit', 'order', 'refund', 'adjustment']
+        && data.method in ['bKash', 'Nagad', 'Wallet', 'Admin']
+        && data.amount is number
+        && data.currency == 'BDT'
+        && data.balanceAfter is number && data.balanceAfter >= 0
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 240
+        && data.referenceId is string && data.referenceId.size() >= 1 && data.referenceId.size() <= 128
+        && (!('transactionId' in data) || (data.transactionId is string && data.transactionId.size() <= 40));
     }
 
     function isValidAuditLog(data) {
@@ -400,6 +462,69 @@ service cloud.firestore {
       allow create: if isAdmin() && isValidId(settingId) && isValidSettings(incoming());
       allow update: if isAdmin() && isValidId(settingId) && isValidSettings(incoming());
       allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    // Payment requests: owner creates Pending; only authorized admin approves/rejects once
+    match /paymentRequests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
+        && isValidId(requestId)
+        && isValidPaymentRequest(incoming())
+        && incoming().id == requestId
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'Pending'
+        && incoming().provider == 'manual'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && !exists(/databases/$(database)/documents/paymentRequests/$(requestId));
+      allow update: if isAdmin()
+        && isValidId(requestId)
+        && isValidPaymentRequest(incoming())
+        && existing().status == 'Pending'
+        && incoming().status in ['Approved', 'Rejected']
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().method == existing().method
+        && incoming().provider == existing().provider
+        && incoming().amount == existing().amount
+        && incoming().currency == existing().currency
+        && incoming().transactionId == existing().transactionId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Immutable Transaction ID uniqueness lock (prevents duplicate TrxIDs globally)
+    match /transactionIndex/{trxKey} {
+      allow get: if isSignedIn() && isValidId(trxKey);
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(trxKey)
+        && trxKey.matches('^[A-Z0-9]{4,40}$')
+        && !exists(/databases/$(database)/documents/transactionIndex/$(trxKey))
+        && incoming().keys().hasAll(['trxKey', 'transactionId', 'method', 'userId', 'requestId', 'createdAt'])
+        && incoming().keys().hasOnly(['trxKey', 'transactionId', 'method', 'userId', 'requestId', 'createdAt'])
+        && incoming().trxKey == trxKey
+        && incoming().transactionId == trxKey
+        && incoming().method in ['bKash', 'Nagad']
+        && incoming().userId == request.auth.uid
+        && isValidId(incoming().requestId)
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Append-only wallet transaction ledger
+    match /walletTransactions/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAdmin()
+        && isValidId(txId)
+        && isValidWalletTx(incoming())
+        && incoming().id == txId
+        && !exists(/databases/$(database)/documents/walletTransactions/$(txId))
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
     }
 
     // Immutable admin audit logs

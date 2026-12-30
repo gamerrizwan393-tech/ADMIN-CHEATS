@@ -3,7 +3,10 @@ import {
   AlertCircle,
   ArrowDown,
   ArrowUp,
+  Check,
   CheckCircle2,
+  Clock,
+  Copy,
   DollarSign,
   Globe,
   Image as ImageIcon,
@@ -24,6 +27,8 @@ import {
   Trash2,
   Users,
   Video,
+  Wallet,
+  XCircle,
 } from 'lucide-react';
 import { Navigate } from 'react-router-dom';
 import { DEFAULT_LOGO_URL } from '../assets/seedData';
@@ -31,7 +36,8 @@ import { isAdminEmail } from '../firebase/config';
 import { uploadImageAsset } from '../firebase/uploadImage';
 import { useAuth } from '../hooks/useAuth';
 import { useMarketplace } from '../hooks/useMarketplace';
-import type { Banner, Category, OrderStatus, Product, ProductCurrency, ProductPackage, SiteSettings, Tutorial } from '../types';
+import { timestampToMs } from '../services/paymentService';
+import type { Banner, Category, OrderStatus, PaymentStatus, Product, ProductCurrency, ProductPackage, SiteSettings, Tutorial } from '../types';
 import { currencySymbol, formatMoney } from '../utils/currency';
 import { ImageUploadField } from './ImageUploadField';
 
@@ -81,6 +87,7 @@ function sanitizeDraftAnnouncement(val?: string): string {
 
 type AdminTab =
   | 'overview'
+  | 'payments'
   | 'products'
   | 'categories'
   | 'orders'
@@ -101,7 +108,10 @@ export function AdminDashboardPage() {
     settings,
     allOrders,
     allUsers,
+    allPaymentRequests,
     tickets,
+    approvePaymentRequest,
+    rejectPaymentRequest,
     upsertProduct,
     deleteProduct,
     deleteAllProducts,
@@ -138,6 +148,11 @@ export function AdminDashboardPage() {
   const [savingSettings, setSavingSettings] = useState(false);
   const [savingDiscountUid, setSavingDiscountUid] = useState<string | null>(null);
   const [discountDrafts, setDiscountDrafts] = useState<Record<string, string>>({});
+  const [paymentFilter, setPaymentFilter] = useState<'All' | PaymentStatus>('All');
+  const [paymentSearch, setPaymentSearch] = useState('');
+  const [paymentNoteDrafts, setPaymentNoteDrafts] = useState<Record<string, string>>({});
+  const [actingPaymentId, setActingPaymentId] = useState<string | null>(null);
+  const [copiedTrxId, setCopiedTrxId] = useState<string | null>(null);
 
   const createEmptyProductDraft = () => ({
     id: undefined as string | undefined,
@@ -282,6 +297,13 @@ export function AdminDashboardPage() {
   const totalSales = allOrders
     .filter((o) => o.status !== 'Cancelled' && o.status !== 'Refunded')
     .reduce((sum, o) => sum + o.price, 0);
+
+  const pendingPaymentsCount = allPaymentRequests.filter((r) => r.status === 'Pending').length;
+  const approvedPaymentsCount = allPaymentRequests.filter((r) => r.status === 'Approved').length;
+  const rejectedPaymentsCount = allPaymentRequests.filter((r) => r.status === 'Rejected').length;
+  const totalApprovedAmount = allPaymentRequests
+    .filter((r) => r.status === 'Approved')
+    .reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
 
   const flash = (msg: string, tone: 'success' | 'error' = 'success') => {
     setNotice(msg);
@@ -548,8 +570,9 @@ export function AdminDashboardPage() {
     }
   };
 
-  const tabs: { id: AdminTab; label: string; icon: React.ElementType }[] = [
+  const tabs: { id: AdminTab; label: string; icon: React.ElementType; badge?: number }[] = [
     { id: 'overview', label: 'Overview', icon: ShieldCheck },
+    { id: 'payments', label: 'Payments', icon: Wallet, badge: pendingPaymentsCount > 0 ? pendingPaymentsCount : undefined },
     { id: 'products', label: 'Products', icon: Package },
     { id: 'categories', label: 'Categories', icon: Layers },
     { id: 'orders', label: 'Orders', icon: ShoppingBag },
@@ -560,6 +583,19 @@ export function AdminDashboardPage() {
     { id: 'footer', label: 'Footer & Links', icon: Globe },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
+
+  const filteredPayments = allPaymentRequests.filter((r) => {
+    if (paymentFilter !== 'All' && r.status !== paymentFilter) return false;
+    const q = paymentSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      r.transactionId.toLowerCase().includes(q) ||
+      (r.userEmail || '').toLowerCase().includes(q) ||
+      (r.userName || '').toLowerCase().includes(q) ||
+      (r.supportId || '').toLowerCase().includes(q) ||
+      (r.senderNumber || '').toLowerCase().includes(q)
+    );
+  });
 
   const filteredOrders = allOrders.filter(
     (o) =>
@@ -643,6 +679,11 @@ export function AdminDashboardPage() {
             >
               <Icon className="h-3.5 w-3.5" />
               {t.label}
+              {t.badge !== undefined && (
+                <span className="ml-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-extrabold text-white leading-none">
+                  {t.badge}
+                </span>
+              )}
             </button>
           );
         })}
@@ -650,14 +691,16 @@ export function AdminDashboardPage() {
 
       {/* OVERVIEW */}
       {tab === 'overview' && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {[
             { label: 'Total Users', value: allUsers.length, cls: 'text-slate-900 dark:text-white' },
             { label: 'Total Products', value: products.length, cls: 'text-blue-600 dark:text-blue-400' },
             { label: 'Total Orders', value: allOrders.length, cls: 'text-indigo-600 dark:text-indigo-400' },
             { label: 'Pending Orders', value: pendingOrders, cls: 'text-amber-600 dark:text-amber-400' },
-            { label: 'Completed', value: completedOrders, cls: 'text-emerald-600 dark:text-emerald-400' },
+            { label: 'Completed Orders', value: completedOrders, cls: 'text-emerald-600 dark:text-emerald-400' },
             { label: 'Total Sales', value: `$${totalSales.toFixed(2)}`, cls: 'text-[#e11d2e]' },
+            { label: 'Pending Deposits', value: pendingPaymentsCount, cls: 'text-amber-600 dark:text-amber-400' },
+            { label: 'Approved Deposits', value: `৳${totalApprovedAmount.toFixed(2)}`, cls: 'text-emerald-600 dark:text-emerald-400' },
           ].map((stat) => (
             <div key={stat.label} className="ac-card rounded-2xl p-4 text-center">
               <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -668,6 +711,343 @@ export function AdminDashboardPage() {
               </p>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* PAYMENTS (bKash & Nagad Manual Verification) */}
+      {tab === 'payments' && (
+        <div className="space-y-5">
+          {/* Configurable Payment Numbers */}
+          <form
+            onSubmit={(e) => handleSaveSettings(e, 'Payment numbers & instructions saved!')}
+            className="ac-card rounded-3xl p-5 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div>
+                <h2 className="font-display text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Wallet className="h-4 w-4 text-[#e11d2e]" />
+                  bKash & Nagad Payment Numbers
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  These numbers appear on the user Add Money page.
+                </p>
+              </div>
+              <button
+                type="submit"
+                disabled={savingSettings}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl ac-btn-gradient px-4 text-xs font-bold text-white disabled:opacity-60"
+              >
+                <Save className="h-3.5 w-3.5" />
+                {savingSettings ? 'Saving...' : 'Save Payment Settings'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[10px] font-bold text-pink-600 dark:text-pink-400 mb-1">
+                  bKash Number
+                </label>
+                <input
+                  type="text"
+                  value={settingsDraft.bkashNumber || ''}
+                  onChange={(e) => setSettingsDraft((s) => ({ ...s, bkashNumber: e.target.value }))}
+                  placeholder="01XXXXXXXXX"
+                  className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                  bKash Account Type
+                </label>
+                <input
+                  type="text"
+                  value={settingsDraft.bkashAccountType || ''}
+                  onChange={(e) => setSettingsDraft((s) => ({ ...s, bkashAccountType: e.target.value }))}
+                  placeholder="Personal (Send Money)"
+                  className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-orange-600 dark:text-orange-400 mb-1">
+                  Nagad Number
+                </label>
+                <input
+                  type="text"
+                  value={settingsDraft.nagadNumber || ''}
+                  onChange={(e) => setSettingsDraft((s) => ({ ...s, nagadNumber: e.target.value }))}
+                  placeholder="01XXXXXXXXX"
+                  className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                  Nagad Account Type
+                </label>
+                <input
+                  type="text"
+                  value={settingsDraft.nagadAccountType || ''}
+                  onChange={(e) => setSettingsDraft((s) => ({ ...s, nagadAccountType: e.target.value }))}
+                  placeholder="Personal (Send Money)"
+                  className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                  Minimum Add Money Amount (৳)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={100000}
+                  value={settingsDraft.minAddMoneyAmount ?? 10}
+                  onChange={(e) =>
+                    setSettingsDraft((s) => ({
+                      ...s,
+                      minAddMoneyAmount: Math.max(1, Math.round(Number(e.target.value) || 10)),
+                    }))
+                  }
+                  className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-bold tabular-nums"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                  Payment Instructions
+                </label>
+                <textarea
+                  rows={2}
+                  value={settingsDraft.paymentInstructions || ''}
+                  onChange={(e) => setSettingsDraft((s) => ({ ...s, paymentInstructions: e.target.value }))}
+                  placeholder="Send money to the number above, then enter the exact amount and TrxID..."
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-xs"
+                />
+              </div>
+            </div>
+          </form>
+
+          {/* Payment Request Summary Stats */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {[
+              { label: 'Pending', value: pendingPaymentsCount, cls: 'text-amber-600 dark:text-amber-400' },
+              { label: 'Approved', value: approvedPaymentsCount, cls: 'text-emerald-600 dark:text-emerald-400' },
+              { label: 'Rejected', value: rejectedPaymentsCount, cls: 'text-red-600 dark:text-red-400' },
+              { label: 'Total Approved', value: `৳${totalApprovedAmount.toFixed(2)}`, cls: 'text-blue-600 dark:text-blue-400' },
+            ].map((s) => (
+              <div key={s.label} className="ac-card rounded-2xl p-3.5 text-center">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{s.label}</p>
+                <p className={`mt-1 font-display text-xl font-extrabold tabular-nums ${s.cls}`}>{s.value}</p>
+              </div>
+            ))}
+          </div>
+
+          {/* Search & Status Filters */}
+          <div className="space-y-2.5">
+            <input
+              type="text"
+              value={paymentSearch}
+              onChange={(e) => setPaymentSearch(e.target.value)}
+              placeholder="Search by TrxID, user email, name, Support ID, or sender number..."
+              className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
+            />
+            <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+              {(['All', 'Pending', 'Approved', 'Rejected'] as ('All' | PaymentStatus)[]).map((st) => {
+                const active = paymentFilter === st;
+                return (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setPaymentFilter(st)}
+                    className={`h-8 shrink-0 rounded-full px-3.5 text-xs font-bold border transition whitespace-nowrap ${
+                      active
+                        ? 'border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-400 dark:bg-blue-500/20 dark:text-blue-200'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131c31] text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {st}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Payment Request Cards */}
+          {filteredPayments.length === 0 ? (
+            <div className="ac-card rounded-2xl p-8 text-center text-xs text-slate-500">
+              No payment requests match this filter.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredPayments.map((req) => {
+                const isPending = req.status === 'Pending';
+                const isActing = actingPaymentId === req.id;
+                const ms = timestampToMs(req.createdAt);
+                const whenText = ms
+                  ? new Date(ms).toLocaleString(undefined, {
+                      month: 'short',
+                      day: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })
+                  : 'Just now';
+
+                return (
+                  <div key={req.id} className="ac-card rounded-2xl p-4 space-y-3">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`rounded-lg px-2 py-0.5 text-[10px] font-extrabold text-white ${
+                              req.method === 'bKash' ? 'bg-pink-600' : 'bg-orange-500'
+                            }`}
+                          >
+                            {req.method}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                              req.status === 'Approved'
+                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                                : req.status === 'Rejected'
+                                ? 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300'
+                                : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                            }`}
+                          >
+                            {req.status === 'Approved' ? (
+                              <CheckCircle2 className="h-3 w-3" />
+                            ) : req.status === 'Rejected' ? (
+                              <XCircle className="h-3 w-3" />
+                            ) : (
+                              <Clock className="h-3 w-3" />
+                            )}
+                            {req.status}
+                          </span>
+                          <span className="text-[11px] text-slate-500">{whenText}</span>
+                        </div>
+
+                        <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                          {req.userName || 'User'}{' '}
+                          {req.supportId && (
+                            <span className="font-mono text-xs text-slate-500">({req.supportId})</span>
+                          )}
+                        </p>
+                        <p className="text-xs text-slate-500 truncate">
+                          {req.userEmail || req.userId}
+                          {req.senderNumber ? ` · Sender: ${req.senderNumber}` : ''}
+                        </p>
+
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          <code className="rounded-lg bg-slate-100 dark:bg-slate-800 px-2.5 py-1 font-mono text-xs font-extrabold text-slate-900 dark:text-white">
+                            TrxID: {req.transactionId}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await navigator.clipboard.writeText(req.transactionId);
+                                setCopiedTrxId(req.id);
+                                window.setTimeout(() => setCopiedTrxId(null), 1500);
+                              } catch {
+                                setCopiedTrxId(null);
+                              }
+                            }}
+                            className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2 text-[11px] font-bold text-slate-600 dark:text-slate-300"
+                          >
+                            {copiedTrxId === req.id ? (
+                              <Check className="h-3 w-3 text-emerald-500" />
+                            ) : (
+                              <Copy className="h-3 w-3" />
+                            )}
+                            {copiedTrxId === req.id ? 'Copied' : 'Copy'}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <p className="font-display text-2xl font-extrabold text-blue-700 dark:text-blue-400 tabular-nums">
+                          ৳{Number(req.amount).toFixed(2)}
+                        </p>
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                          {req.provider}
+                        </p>
+                      </div>
+                    </div>
+
+                    {isPending ? (
+                      <div className="space-y-2 border-t border-slate-100 dark:border-slate-800 pt-3">
+                        <input
+                          type="text"
+                          value={paymentNoteDrafts[req.id] || ''}
+                          onChange={(e) =>
+                            setPaymentNoteDrafts((prev) => ({ ...prev, [req.id]: e.target.value }))
+                          }
+                          placeholder="Optional admin note (e.g. Verified in bKash app / Wrong TrxID)"
+                          className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                        />
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={isActing}
+                            onClick={async () => {
+                              setActingPaymentId(req.id);
+                              try {
+                                await approvePaymentRequest(req.id, paymentNoteDrafts[req.id] || '');
+                                flash(
+                                  `Approved ৳${Number(req.amount).toFixed(2)} (${req.transactionId}) and added to wallet!`,
+                                  'success'
+                                );
+                              } catch (err) {
+                                flash(err instanceof Error ? err.message : 'Approval failed.', 'error');
+                              } finally {
+                                setActingPaymentId(null);
+                              }
+                            }}
+                            className="inline-flex h-10 flex-1 min-w-[160px] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 text-xs font-extrabold text-white transition disabled:opacity-60"
+                          >
+                            {isActing ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                            )}
+                            Approve & Add ৳{Number(req.amount).toFixed(2)}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isActing}
+                            onClick={async () => {
+                              setActingPaymentId(req.id);
+                              try {
+                                await rejectPaymentRequest(req.id, paymentNoteDrafts[req.id] || '');
+                                flash(`Rejected payment request ${req.transactionId}.`, 'success');
+                              } catch (err) {
+                                flash(err instanceof Error ? err.message : 'Rejection failed.', 'error');
+                              } finally {
+                                setActingPaymentId(null);
+                              }
+                            }}
+                            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-red-200 dark:border-red-500/35 bg-red-50 dark:bg-red-500/15 px-4 text-xs font-extrabold text-red-700 dark:text-red-300 hover:bg-red-100 transition disabled:opacity-60"
+                          >
+                            <XCircle className="h-3.5 w-3.5" />
+                            Reject
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="border-t border-slate-100 dark:border-slate-800 pt-2.5 text-[11px] text-slate-500 dark:text-slate-400 space-y-0.5">
+                        {req.reviewedBy && (
+                          <p>
+                            Processed by <strong className="text-slate-700 dark:text-slate-200">{req.reviewedBy}</strong>
+                          </p>
+                        )}
+                        {req.adminNote && (
+                          <p>
+                            Note: <span className="text-slate-700 dark:text-slate-200">{req.adminNote}</span>
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -1230,7 +1610,12 @@ export function AdminDashboardPage() {
                           </span>
                         )}
                       </p>
-                      <p className="text-xs text-slate-500 truncate">{u.email} · {u.role}</p>
+                      <p className="text-xs text-slate-500 truncate">
+                        {u.email} · {u.role} ·{' '}
+                        <strong className="text-blue-600 dark:text-blue-400 tabular-nums">
+                          Wallet: ৳{(Number(u.walletBalance) || 0).toFixed(2)}
+                        </strong>
+                      </p>
                     </div>
                     <button
                       type="button"
@@ -1877,14 +2262,66 @@ export function AdminDashboardPage() {
             </div>
           </div>
 
+          {/* Dedicated Customer Support Links (Separate from Social Media Links) */}
+          <div className="space-y-3 border-t border-slate-100 dark:border-slate-800 pt-5">
+            <div className="rounded-2xl border border-red-200/80 dark:border-red-500/30 bg-red-50/50 dark:bg-red-500/10 p-4 space-y-3">
+              <div>
+                <h3 className="font-display text-sm font-extrabold text-slate-900 dark:text-white">
+                  Support Links (Separate: Need help?, Footer Support &amp; Set Up)
+                </h3>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                  Set separate WhatsApp, Telegram, and Discord links strictly for Customer Support. If left blank, they automatically fall back to your regular Social Media links below.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-[10px] font-bold text-emerald-700 dark:text-emerald-300 mb-1">
+                    Support WhatsApp Link
+                  </label>
+                  <input
+                    type="text"
+                    value={settingsDraft.supportWhatsappUrl || ''}
+                    onChange={(e) => setSettingsDraft((s) => ({ ...s, supportWhatsappUrl: e.target.value }))}
+                    placeholder="https://wa.me/..."
+                    className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-sky-700 dark:text-sky-300 mb-1">
+                    Support Telegram Link
+                  </label>
+                  <input
+                    type="text"
+                    value={settingsDraft.supportTelegramUrl || ''}
+                    onChange={(e) => setSettingsDraft((s) => ({ ...s, supportTelegramUrl: e.target.value }))}
+                    placeholder="https://t.me/..."
+                    className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-indigo-700 dark:text-indigo-300 mb-1">
+                    Support Discord Link
+                  </label>
+                  <input
+                    type="text"
+                    value={settingsDraft.supportDiscordUrl || ''}
+                    onChange={(e) => setSettingsDraft((s) => ({ ...s, supportDiscordUrl: e.target.value }))}
+                    placeholder="https://discord.gg/..."
+                    className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
           {/* Social Media & Contact Links */}
           <div className="space-y-3 border-t border-slate-100 dark:border-slate-800 pt-5">
             <div>
               <h3 className="font-display text-sm font-extrabold text-slate-900 dark:text-white">
-                Social Media & Contact Links
+                Social Media &amp; Community Links
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Leave any link blank to hide that card on the website.
+                Used for Homepage social cards, Footer icons, and Buy Now channel choices. Leave blank to hide.
               </p>
             </div>
 

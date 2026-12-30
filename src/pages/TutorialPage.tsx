@@ -1,7 +1,28 @@
 import { useState } from 'react';
 import { BookOpen, Play, PlayCircle, X } from 'lucide-react';
+import { safeExternalUrl } from '../components/ContactChannels';
 import { useMarketplace } from '../hooks/useMarketplace';
 import type { Tutorial } from '../types';
+
+function toYouTubeEmbed(rawUrl?: string): string | null {
+  const safe = safeExternalUrl(rawUrl, '');
+  if (!safe) return null;
+  try {
+    const parsed = new URL(safe);
+    if (parsed.hostname.includes('youtube.com')) {
+      if (parsed.pathname.startsWith('/embed/')) return safe;
+      const v = parsed.searchParams.get('v');
+      if (v && /^[a-zA-Z0-9_-]{6,20}$/.test(v)) return `https://www.youtube.com/embed/${v}`;
+    }
+    if (parsed.hostname === 'youtu.be') {
+      const id = parsed.pathname.replace('/', '').trim();
+      if (/^[a-zA-Z0-9_-]{6,20}$/.test(id)) return `https://www.youtube.com/embed/${id}`;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
 
 export function TutorialPage() {
   const { tutorials } = useMarketplace();
@@ -74,48 +95,57 @@ export function TutorialPage() {
       </div>
 
       {/* Tutorial Viewer Modal */}
-      {active && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-xl max-h-[88vh] overflow-y-auto rounded-3xl ac-card p-5 sm:p-6 animate-ac-fade space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-                  {active.category}
-                </p>
-                <h3 className="font-display text-xl font-extrabold text-slate-900 dark:text-white">
-                  {active.title}
-                </h3>
+      {active && (() => {
+        const embedUrl = toYouTubeEmbed(active.videoUrl);
+        const externalVideoUrl = safeExternalUrl(active.videoUrl, '');
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+            onClick={() => setActive(null)}
+          >
+            <div
+              className="w-full max-w-xl max-h-[88vh] overflow-y-auto rounded-3xl ac-card p-5 sm:p-6 animate-ac-fade space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                    {active.category}
+                  </p>
+                  <h3 className="font-display text-xl font-extrabold text-slate-900 dark:text-white">
+                    {active.title}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActive(null)}
+                  aria-label="Close tutorial"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setActive(null)}
-                aria-label="Close tutorial"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
 
-            {active.videoUrl && active.videoUrl.includes('youtube.com/embed') ? (
-              <div className="aspect-video w-full overflow-hidden rounded-2xl bg-black">
-                <iframe
-                  src={active.videoUrl}
-                  title={active.title}
-                  className="h-full w-full"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                />
-              </div>
-            ) : active.videoUrl ? (
-              <a
-                href={active.videoUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex h-10 items-center justify-center rounded-xl ac-btn-gradient px-4 text-xs font-bold text-white"
-              >
-                Watch Tutorial Video
-              </a>
-            ) : null}
+              {embedUrl ? (
+                <div className="aspect-video w-full overflow-hidden rounded-2xl bg-black">
+                  <iframe
+                    src={embedUrl}
+                    title={active.title}
+                    className="h-full w-full"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  />
+                </div>
+              ) : externalVideoUrl ? (
+                <a
+                  href={externalVideoUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-10 items-center justify-center rounded-xl ac-btn-gradient px-4 text-xs font-bold text-white"
+                >
+                  Watch Tutorial Video
+                </a>
+              ) : null}
 
             <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{active.description}</p>
 
@@ -139,7 +169,8 @@ export function TutorialPage() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

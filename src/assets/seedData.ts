@@ -61,6 +61,16 @@ export const DEFAULT_SETTINGS: SiteSettings = {
   facebookUrl: 'https://facebook.com',
   supportEmail: 'support@admincheats.store',
   emailSub: 'Send us a message',
+  supportWhatsappUrl: '',
+  supportTelegramUrl: '',
+  supportDiscordUrl: '',
+  bkashNumber: '',
+  bkashAccountType: 'Personal (Send Money)',
+  nagadNumber: '',
+  nagadAccountType: 'Personal (Send Money)',
+  paymentInstructions:
+    'Send money to the number above, then enter the exact amount and Transaction ID (TrxID) below. Admin will verify manually and add the balance to your wallet.',
+  minAddMoneyAmount: 10,
 };
 
 export const SEED_CATEGORIES: Category[] = [

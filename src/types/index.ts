@@ -120,7 +120,7 @@ export interface NotificationItem {
   userId: string;
   title: string;
   message: string;
-  type: 'order' | 'reward' | 'announcement' | 'support';
+  type: 'order' | 'reward' | 'announcement' | 'support' | 'payment';
   read: boolean;
   createdAt: string | number | unknown;
 }
@@ -171,6 +171,54 @@ export interface SiteSettings {
   facebookUrl?: string;
   supportEmail?: string;
   emailSub?: string;
+  supportWhatsappUrl?: string;
+  supportTelegramUrl?: string;
+  supportDiscordUrl?: string;
+  bkashNumber?: string;
+  bkashAccountType?: string;
+  nagadNumber?: string;
+  nagadAccountType?: string;
+  paymentInstructions?: string;
+  minAddMoneyAmount?: number;
+}
+
+export type PaymentMethod = 'bKash' | 'Nagad';
+export type PaymentProvider = 'manual' | 'bkash_api' | 'nagad_api';
+export type PaymentStatus = 'Pending' | 'Approved' | 'Rejected';
+
+export interface PaymentRequest {
+  id: string;
+  userId: string;
+  userEmail?: string;
+  userName?: string;
+  supportId?: string;
+  method: PaymentMethod;
+  provider: PaymentProvider;
+  amount: number;
+  currency: 'BDT';
+  senderNumber?: string;
+  transactionId: string;
+  status: PaymentStatus;
+  adminNote?: string;
+  reviewedBy?: string;
+  reviewedAt?: string | number | unknown;
+  gatewayRef?: string;
+  createdAt: string | number | unknown;
+  updatedAt?: string | number | unknown;
+}
+
+export interface WalletTransaction {
+  id: string;
+  userId: string;
+  type: 'deposit' | 'order' | 'refund' | 'adjustment';
+  method: 'bKash' | 'Nagad' | 'Wallet' | 'Admin';
+  amount: number;
+  currency: 'BDT';
+  balanceAfter: number;
+  description: string;
+  referenceId: string;
+  transactionId?: string;
+  createdAt: string | number | unknown;
 }
 
 export interface AdminAuditLog {

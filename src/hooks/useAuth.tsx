@@ -11,7 +11,7 @@ import {
   updateProfile,
   type User as FirebaseUser,
 } from 'firebase/auth';
-import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { auth, db, isAdminEmail, isFirebaseConfigured, testConnection } from '../firebase/config';
 import { getFriendlyErrorMessage, handleFirestoreError, OperationType } from '../firebase/errors';
 import type { UserProfile } from '../types';
@@ -97,7 +97,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // ignore
     }
 
+    let unsubscribeProfile: (() => void) | null = null;
+
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (unsubscribeProfile) {
+        unsubscribeProfile();
+        unsubscribeProfile = null;
+      }
       setFirebaseUser(user);
       if (user) {
         try {
@@ -119,13 +125,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             totalSpent: 0,
           });
         }
+        // Single-document live listener so wallet balance & VIP discount update instantly
+        unsubscribeProfile = onSnapshot(
+          doc(db, 'users', user.uid),
+          (snap) => {
+            if (snap.exists()) {
+              setProfile(snap.data() as UserProfile);
+            }
+          },
+          () => {
+            // Keep existing profile in memory on transient offline error
+          }
+        );
       } else {
         setProfile(null);
       }
       setAuthReady(true);
     });
 
-    return () => unsubscribe();
+    return () => {
+      unsubscribe();
+      if (unsubscribeProfile) unsubscribeProfile();
+    };
   }, []);
 
   const isAdmin = Boolean(
@@ -242,7 +263,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       setProfile({ ...profile, fullName: safeName, username: safeUser, avatarUrl: safeAvatar || profile.avatarUrl });
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `users/${profile.uid}`);
+      throw new Error(getFriendlyErrorMessage(err));
     }
   };
 

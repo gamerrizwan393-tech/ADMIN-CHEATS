@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Check, CheckCircle2, Copy, Headphones, Mail, MessageCircle, Send } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { safeExternalUrl } from '../components/ContactChannels';
 import { useAuth } from '../hooks/useAuth';
 import { useMarketplace } from '../hooks/useMarketplace';
 
@@ -15,10 +16,10 @@ export function SupportPage() {
   const [copied, setCopied] = useState(false);
 
   const channels = [
-    { name: 'WhatsApp', sub: 'Instant support chat', href: settings.whatsappUrl || 'https://whatsapp.com', icon: MessageCircle, cls: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300' },
-    { name: 'Telegram', sub: 'Official channel & desk', href: settings.telegramUrl || 'https://t.me', icon: Send, cls: 'bg-sky-50 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300' },
-    { name: 'Discord', sub: 'Community ticket room', href: settings.discordUrl || 'https://discord.com', icon: Headphones, cls: 'bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300' },
-    { name: 'Email', sub: settings.supportEmail || 'support@admincheats.store', href: `mailto:${settings.supportEmail || 'support@admincheats.store'}`, icon: Mail, cls: 'bg-red-50 text-[#e11d2e] dark:bg-red-500/15 dark:text-red-300' },
+    { name: 'WhatsApp', sub: 'Instant support chat', href: safeExternalUrl(settings.supportWhatsappUrl, safeExternalUrl(settings.whatsappUrl, 'https://whatsapp.com')), icon: MessageCircle, cls: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300' },
+    { name: 'Telegram', sub: 'Official channel & desk', href: safeExternalUrl(settings.supportTelegramUrl, safeExternalUrl(settings.telegramUrl, 'https://t.me')), icon: Send, cls: 'bg-sky-50 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300' },
+    { name: 'Discord', sub: 'Community ticket room', href: safeExternalUrl(settings.supportDiscordUrl, safeExternalUrl(settings.discordUrl, 'https://discord.com')), icon: Headphones, cls: 'bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300' },
+    { name: 'Email', sub: settings.supportEmail || 'support@admincheats.store', href: `mailto:${(settings.supportEmail || 'support@admincheats.store').trim()}`, icon: Mail, cls: 'bg-red-50 text-[#e11d2e] dark:bg-red-500/15 dark:text-red-300' },
   ];
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -87,9 +88,13 @@ export function SupportPage() {
             <button
               type="button"
               onClick={async () => {
-                await navigator.clipboard.writeText(profile.supportId);
-                setCopied(true);
-                window.setTimeout(() => setCopied(false), 1500);
+                try {
+                  await navigator.clipboard.writeText(profile.supportId);
+                  setCopied(true);
+                  window.setTimeout(() => setCopied(false), 1500);
+                } catch {
+                  setCopied(false);
+                }
               }}
               className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 px-2.5 py-1 font-mono text-xs font-bold text-slate-700 dark:text-slate-200"
             >

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowRight, Mail, MessageCircle, Search, Send, Sparkles, Star, X } from 'lucide-react';
 import { BannerSlider } from '../components/BannerSlider';
+import { safeExternalUrl } from '../components/ContactChannels';
 import { ProductCard } from '../components/ProductCard';
 import { useMarketplace } from '../hooks/useMarketplace';
 
@@ -55,11 +56,11 @@ export function HomePage() {
   }, [categories, filteredProducts, searchQuery, selectedCategory]);
 
   const socialCards = [
-    { name: 'Instagram', sub: settings.instagramSub?.trim() || 'Visit our profile', href: settings.instagramUrl?.trim() || '', color: 'text-pink-500 bg-pink-50 dark:bg-pink-500/15', icon: Sparkles },
-    { name: 'Telegram', sub: settings.telegramSub?.trim() || 'Join our channel', href: settings.telegramUrl?.trim() || '', color: 'text-sky-500 bg-sky-50 dark:bg-sky-500/15', icon: Send },
-    { name: 'WhatsApp', sub: settings.whatsappSub?.trim() || 'Chat with support', href: settings.whatsappUrl?.trim() || '', color: 'text-emerald-500 bg-emerald-50 dark:bg-emerald-500/15', icon: MessageCircle },
-    { name: 'Discord', sub: settings.discordSub?.trim() || 'Join our community', href: settings.discordUrl?.trim() || '', color: 'text-indigo-500 bg-indigo-50 dark:bg-indigo-500/15', icon: Star },
-    { name: 'YouTube', sub: settings.youtubeSub?.trim() || 'Watch tutorials', href: settings.youtubeUrl?.trim() || '', color: 'text-red-500 bg-red-50 dark:bg-red-500/15', icon: ArrowRight },
+    { name: 'Instagram', sub: settings.instagramSub?.trim() || 'Visit our profile', href: safeExternalUrl(settings.instagramUrl, ''), color: 'text-pink-500 bg-pink-50 dark:bg-pink-500/15', icon: Sparkles },
+    { name: 'Telegram', sub: settings.telegramSub?.trim() || 'Join our channel', href: safeExternalUrl(settings.telegramUrl, ''), color: 'text-sky-500 bg-sky-50 dark:bg-sky-500/15', icon: Send },
+    { name: 'WhatsApp', sub: settings.whatsappSub?.trim() || 'Chat with support', href: safeExternalUrl(settings.whatsappUrl, ''), color: 'text-emerald-500 bg-emerald-50 dark:bg-emerald-500/15', icon: MessageCircle },
+    { name: 'Discord', sub: settings.discordSub?.trim() || 'Join our community', href: safeExternalUrl(settings.discordUrl, ''), color: 'text-indigo-500 bg-indigo-50 dark:bg-indigo-500/15', icon: Star },
+    { name: 'YouTube', sub: settings.youtubeSub?.trim() || 'Watch tutorials', href: safeExternalUrl(settings.youtubeUrl, ''), color: 'text-red-500 bg-red-50 dark:bg-red-500/15', icon: ArrowRight },
     { name: 'Email', sub: settings.emailSub?.trim() || 'Send us a message', href: settings.supportEmail?.trim() ? `mailto:${settings.supportEmail.trim()}` : '', color: 'text-blue-500 bg-blue-50 dark:bg-blue-500/15', icon: Mail },
   ].filter((c) => Boolean(c.href));
 

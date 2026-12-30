@@ -7,6 +7,7 @@ import { MarketplaceProvider } from './hooks/useMarketplace';
 import { ThemeProvider } from './hooks/useTheme';
 import { MainLayout } from './layouts/MainLayout';
 import { AccountPage } from './pages/AccountPage';
+import { AddMoneyPage } from './pages/AddMoneyPage';
 import { ForgotPasswordPage, LoginPage, RegisterPage } from './pages/AuthPages';
 import { CategoriesPage } from './pages/CategoriesPage';
 import { HomePage } from './pages/HomePage';
@@ -39,6 +40,7 @@ export default function App() {
                 <Route path="/tutorial" element={<MainLayout><TutorialPage /></MainLayout>} />
                 <Route path="/history" element={<MainLayout><OrderHistoryPage /></MainLayout>} />
                 <Route path="/account" element={<MainLayout><AccountPage /></MainLayout>} />
+                <Route path="/add-money" element={<MainLayout><AddMoneyPage /></MainLayout>} />
                 <Route path="/rewards" element={<Navigate to="/account" replace />} />
                 <Route path="/notifications" element={<MainLayout><NotificationsPage /></MainLayout>} />
                 <Route path="/support" element={<MainLayout><SupportPage /></MainLayout>} />

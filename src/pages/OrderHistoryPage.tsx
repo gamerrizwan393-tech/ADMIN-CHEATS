@@ -42,6 +42,8 @@ export function OrderHistoryPage() {
   const [queryText, setQueryText] = useState('');
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState('');
 
   const filtered = useMemo(() => {
     const q = queryText.trim().toLowerCase();
@@ -174,8 +176,17 @@ export function OrderHistoryPage() {
 
       {/* Order Details Modal */}
       {selectedOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-3xl ac-card p-6 animate-ac-fade space-y-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+          onClick={() => {
+            setCancelError('');
+            setSelectedOrder(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl ac-card p-6 animate-ac-fade space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between">
               <div>
                 <p className="font-mono text-xs font-bold text-slate-500">{selectedOrder.orderCode}</p>
@@ -244,22 +255,40 @@ export function OrderHistoryPage() {
               </p>
             )}
 
+            {cancelError && (
+              <p className="rounded-xl border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 p-2.5 text-xs font-semibold text-red-700 dark:text-red-300">
+                {cancelError}
+              </p>
+            )}
+
             <div className="flex gap-2.5">
               {selectedOrder.status === 'Pending' && (
                 <button
                   type="button"
+                  disabled={cancelling}
                   onClick={async () => {
-                    await cancelOrder(selectedOrder.id);
-                    setSelectedOrder(null);
+                    setCancelling(true);
+                    setCancelError('');
+                    try {
+                      await cancelOrder(selectedOrder.id);
+                      setSelectedOrder(null);
+                    } catch (err) {
+                      setCancelError(err instanceof Error ? err.message : 'Unable to cancel order.');
+                    } finally {
+                      setCancelling(false);
+                    }
                   }}
-                  className="h-10 flex-1 rounded-xl border border-red-200 dark:border-red-500/30 text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-50"
+                  className="h-10 flex-1 rounded-xl border border-red-200 dark:border-red-500/30 text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-60"
                 >
-                  Cancel Order
+                  {cancelling ? 'Cancelling...' : 'Cancel Order'}
                 </button>
               )}
               <button
                 type="button"
-                onClick={() => setSelectedOrder(null)}
+                onClick={() => {
+                  setCancelError('');
+                  setSelectedOrder(null);
+                }}
                 className="h-10 flex-1 rounded-xl ac-btn-gradient text-xs font-bold text-white"
               >
                 Close

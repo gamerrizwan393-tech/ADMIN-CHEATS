@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react';
-import { ExternalLink, History, Home, Phone, PlaySquare, Plus, User, X } from 'lucide-react';
+import { ExternalLink, Headphones, History, Home, Phone, PlaySquare, Plus, User, X } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { useMarketplace } from '../hooks/useMarketplace';
-import { getContactChannels } from './ContactChannels';
+import { getSupportChannels } from './ContactChannels';
 
 export function BottomNav() {
   const { pathname } = useLocation();
   const { settings } = useMarketplace();
   const [helpOpen, setHelpOpen] = useState(false);
-  const channels = useMemo(() => getContactChannels(settings), [settings]);
+  const channels = useMemo(() => getSupportChannels(settings), [settings]);
 
   const isActive = (target: string) => {
     if (target === '/') return pathname === '/' || pathname.startsWith('/product/');
@@ -59,6 +59,18 @@ export function BottomNav() {
               </a>
             );
           })}
+          <Link
+            to="/support"
+            onClick={() => setHelpOpen(false)}
+            className="flex items-center justify-between gap-2.5 rounded-xl border border-red-200/80 dark:border-red-500/35 bg-red-50/70 dark:bg-red-500/10 px-2.5 py-2 text-xs font-extrabold text-[#e11d2e] dark:text-red-300 hover:bg-red-100/80 dark:hover:bg-red-500/20 transition"
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#e11d2e] text-white shadow-sm">
+                <Headphones className="h-4 w-4" />
+              </span>
+              <span className="font-display truncate">Support Center</span>
+            </span>
+          </Link>
         </div>
       )}
 

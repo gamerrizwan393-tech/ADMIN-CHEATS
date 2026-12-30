@@ -24,6 +24,13 @@ import {
 } from '../assets/seedData';
 import { db, isFirebaseConfigured } from '../firebase/config';
 import { getFriendlyErrorMessage, handleFirestoreError, OperationType } from '../firebase/errors';
+import {
+  approvePaymentRequestAtomic,
+  fetchAllPaymentRequests,
+  fetchUserPayments,
+  getPaymentAdapter,
+  rejectPaymentRequestAtomic,
+} from '../services/paymentService';
 import type {
   AdminAuditLog,
   Banner,
@@ -31,12 +38,15 @@ import type {
   NotificationItem,
   Order,
   OrderStatus,
+  PaymentMethod,
+  PaymentRequest,
   Product,
   ProductPackage,
   SiteSettings,
   SupportRequest,
   Tutorial,
   UserProfile,
+  WalletTransaction,
 } from '../types';
 import { useAuth } from './useAuth';
 
@@ -217,6 +227,15 @@ function buildCleanSettingsPayload(input: SiteSettings): SiteSettings {
     facebookUrl: (input.facebookUrl || '').trim().slice(0, 300),
     supportEmail: (input.supportEmail || '').trim().slice(0, 120),
     emailSub: (input.emailSub || '').trim().slice(0, 80),
+    supportWhatsappUrl: (input.supportWhatsappUrl || '').trim().slice(0, 300),
+    supportTelegramUrl: (input.supportTelegramUrl || '').trim().slice(0, 300),
+    supportDiscordUrl: (input.supportDiscordUrl || '').trim().slice(0, 300),
+    bkashNumber: (input.bkashNumber || '').trim().slice(0, 32),
+    bkashAccountType: (input.bkashAccountType || 'Personal (Send Money)').trim().slice(0, 40),
+    nagadNumber: (input.nagadNumber || '').trim().slice(0, 32),
+    nagadAccountType: (input.nagadAccountType || 'Personal (Send Money)').trim().slice(0, 40),
+    paymentInstructions: (input.paymentInstructions || '').trim().slice(0, 600),
+    minAddMoneyAmount: Math.min(100000, Math.max(1, Math.round(Number(input.minAddMoneyAmount) || 10))),
   };
 }
 
@@ -236,6 +255,9 @@ interface MarketplaceContextValue {
   allUsers: UserProfile[];
   notifications: NotificationItem[];
   tickets: SupportRequest[];
+  paymentRequests: PaymentRequest[];
+  allPaymentRequests: PaymentRequest[];
+  walletTxs: WalletTransaction[];
   auditLogs: AdminAuditLog[];
   loading: boolean;
   unreadNotificationsCount: number;
@@ -243,10 +265,19 @@ interface MarketplaceContextValue {
   setSelectedCategory: (cat: string) => void;
   placeOrder: (product: Product, pkg: ProductPackage, idempotencyKey: string, note?: string) => Promise<PlaceOrderResult>;
   cancelOrder: (orderId: string) => Promise<void>;
+  submitAddMoneyRequest: (payload: {
+    method: PaymentMethod;
+    amount: number;
+    senderNumber?: string;
+    transactionId: string;
+  }) => Promise<PaymentRequest>;
+  refreshPayments: () => Promise<void>;
   markNotificationRead: (id: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
   submitSupportTicket: (subject: string, message: string) => Promise<SupportRequest>;
   // Admin actions
+  approvePaymentRequest: (requestId: string, adminNote?: string) => Promise<void>;
+  rejectPaymentRequest: (requestId: string, adminNote?: string) => Promise<void>;
   upsertProduct: (product: Product) => Promise<void>;
   deleteProduct: (id: string) => Promise<void>;
   deleteAllProducts: () => Promise<void>;
@@ -289,6 +320,9 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>(() => loadLocal(STORAGE_KEYS.notifications, DEMO_NOTIFICATIONS));
   const [tickets, setTickets] = useState<SupportRequest[]>(() => loadLocal(STORAGE_KEYS.tickets, DEMO_TICKETS));
+  const [paymentRequests, setPaymentRequests] = useState<PaymentRequest[]>([]);
+  const [allPaymentRequests, setAllPaymentRequests] = useState<PaymentRequest[]>([]);
+  const [walletTxs, setWalletTxs] = useState<WalletTransaction[]>([]);
   const [auditLogs, setAuditLogs] = useState<AdminAuditLog[]>(() => loadLocal(STORAGE_KEYS.audit, []));
   const [loading, setLoading] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>('All Products');
@@ -353,6 +387,9 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         setOrders([]);
         setNotifications(DEMO_NOTIFICATIONS.filter((n) => n.userId === 'all'));
         setTickets([]);
+        setPaymentRequests([]);
+        setWalletTxs([]);
+        setAllPaymentRequests([]);
       }
       return;
     }
@@ -360,15 +397,18 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     const loadPrivate = async () => {
       setLoading(true);
       try {
-        const [ordSnap, notifSnap, tktSnap] = await Promise.all([
+        const [ordSnap, notifSnap, tktSnap, payData] = await Promise.all([
           getDocs(query(collection(db, 'orders'), where('userId', '==', firebaseUser.uid), limit(50))),
           getDocs(query(collection(db, 'notifications'), where('userId', 'in', [firebaseUser.uid, 'all']), limit(30))),
           getDocs(query(collection(db, 'supportRequests'), where('userId', '==', firebaseUser.uid), limit(30))),
+          fetchUserPayments(firebaseUser.uid).catch(() => ({ requests: [] as PaymentRequest[], transactions: [] as WalletTransaction[] })),
         ]);
         if (!active) return;
         setOrders(ordSnap.docs.map((d) => d.data() as Order));
         setNotifications(notifSnap.docs.map((d) => d.data() as NotificationItem));
         setTickets(tktSnap.docs.map((d) => d.data() as SupportRequest));
+        setPaymentRequests(payData.requests);
+        setWalletTxs(payData.transactions);
       } catch {
         // Keep clean empty arrays on transient errors without faking data
       } finally {
@@ -381,6 +421,17 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     };
   }, [authReady, isDemoMode, firebaseUser]);
 
+  const refreshPayments = async () => {
+    if (!firebaseUser || isDemoMode) return;
+    const { requests, transactions } = await fetchUserPayments(firebaseUser.uid);
+    setPaymentRequests(requests);
+    setWalletTxs(transactions);
+    if (isAdmin) {
+      const allReqs = await fetchAllPaymentRequests();
+      setAllPaymentRequests(allReqs);
+    }
+  };
+
   const refreshAdminData = async () => {
     if (isDemoMode) {
       setAllOrders(orders);
@@ -388,7 +439,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     }
     if (!isAdmin || !firebaseUser) return;
     try {
-      const [prodSnap, catSnap, banSnap, tutSnap, setSnap, uSnap, oSnap, tSnap, aSnap] = await Promise.all([
+      const [prodSnap, catSnap, banSnap, tutSnap, setSnap, uSnap, oSnap, tSnap, aSnap, pReqs] = await Promise.all([
         getDocs(query(collection(db, 'products'), limit(100))),
         getDocs(query(collection(db, 'categories'), orderBy('sortOrder'), limit(50))),
         getDocs(query(collection(db, 'banners'), orderBy('sortOrder'), limit(25))),
@@ -398,6 +449,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         getDocs(query(collection(db, 'orders'), limit(100))),
         getDocs(query(collection(db, 'supportRequests'), limit(50))),
         getDocs(query(collection(db, 'adminAuditLogs'), limit(50))),
+        fetchAllPaymentRequests(),
       ]);
       setProducts(prodSnap.docs.map((d) => d.data() as Product));
       if (!catSnap.empty) setCategories(catSnap.docs.map((d) => d.data() as Category));
@@ -416,6 +468,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       setAllOrders(oSnap.docs.map((d) => d.data() as Order));
       setTickets(tSnap.docs.map((d) => d.data() as SupportRequest));
       setAuditLogs(aSnap.docs.map((d) => d.data() as AdminAuditLog));
+      setAllPaymentRequests(pReqs);
     } catch (err) {
       throwFriendlyFirestoreError(err, OperationType.LIST, 'admin-dashboard');
     }
@@ -887,6 +940,130 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     }
   };
 
+  const submitAddMoneyRequest = async (payload: {
+    method: PaymentMethod;
+    amount: number;
+    senderNumber?: string;
+    transactionId: string;
+  }): Promise<PaymentRequest> => {
+    if (!firebaseUser || !profile) {
+      throw new Error('Please sign in first to submit an Add Money request.');
+    }
+    const adapter = getPaymentAdapter('manual');
+    const { request } = await adapter.submit({
+      uid: firebaseUser.uid,
+      userEmail: profile.email,
+      userName: profile.fullName,
+      supportId: profile.supportId,
+      method: payload.method,
+      amount: payload.amount,
+      minAmount: settings.minAddMoneyAmount || 10,
+      senderNumber: payload.senderNumber,
+      transactionId: payload.transactionId,
+    });
+    setPaymentRequests((prev) => [request, ...prev]);
+    if (isAdmin) {
+      setAllPaymentRequests((prev) => [request, ...prev]);
+    }
+    return request;
+  };
+
+  const approvePaymentRequest = async (requestId: string, adminNote = '') => {
+    if (!isAdmin || !firebaseUser) {
+      throw new Error('Only authorized admins can approve payment requests.');
+    }
+    const result = await approvePaymentRequestAtomic(
+      requestId,
+      firebaseUser.email || profile?.email || 'admin',
+      adminNote
+    );
+    const now = Date.now();
+    setAllPaymentRequests((prev) =>
+      prev.map((r) =>
+        r.id === requestId
+          ? {
+              ...r,
+              status: 'Approved',
+              adminNote: adminNote.trim() || r.adminNote,
+              reviewedBy: firebaseUser.email || profile?.email || 'admin',
+              reviewedAt: now,
+              updatedAt: now,
+            }
+          : r
+      )
+    );
+    setPaymentRequests((prev) =>
+      prev.map((r) =>
+        r.id === requestId
+          ? {
+              ...r,
+              status: 'Approved',
+              adminNote: adminNote.trim() || r.adminNote,
+              reviewedBy: firebaseUser.email || profile?.email || 'admin',
+              reviewedAt: now,
+              updatedAt: now,
+            }
+          : r
+      )
+    );
+    setAllUsers((prev) =>
+      prev.map((u) => (u.uid === result.userId ? { ...u, walletBalance: result.newBalance } : u))
+    );
+    if (result.userId === firebaseUser.uid) {
+      fetchUserPayments(firebaseUser.uid)
+        .then(({ transactions }) => setWalletTxs(transactions))
+        .catch(() => {});
+    }
+    await logAudit(
+      'approve_payment',
+      `${requestId} (+৳${result.amount.toFixed(2)} ${result.method} ${result.transactionId})`
+    );
+  };
+
+  const rejectPaymentRequest = async (requestId: string, adminNote = '') => {
+    if (!isAdmin || !firebaseUser) {
+      throw new Error('Only authorized admins can reject payment requests.');
+    }
+    const result = await rejectPaymentRequestAtomic(
+      requestId,
+      firebaseUser.email || profile?.email || 'admin',
+      adminNote
+    );
+    const now = Date.now();
+    setAllPaymentRequests((prev) =>
+      prev.map((r) =>
+        r.id === requestId
+          ? {
+              ...r,
+              status: 'Rejected',
+              adminNote: adminNote.trim() || r.adminNote,
+              reviewedBy: firebaseUser.email || profile?.email || 'admin',
+              reviewedAt: now,
+              updatedAt: now,
+            }
+          : r
+      )
+    );
+    setPaymentRequests((prev) =>
+      prev.map((r) =>
+        r.id === requestId
+          ? {
+              ...r,
+              status: 'Rejected',
+              adminNote: adminNote.trim() || r.adminNote,
+              reviewedBy: firebaseUser.email || profile?.email || 'admin',
+              reviewedAt: now,
+              updatedAt: now,
+            }
+          : r
+      )
+    );
+    await logAudit(
+      'reject_payment',
+      `${requestId} (৳${result.amount.toFixed(2)} ${result.method} ${result.transactionId})`
+    );
+  };
+
   const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
 
   return (
@@ -902,6 +1079,9 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         allUsers,
         notifications,
         tickets,
+        paymentRequests,
+        allPaymentRequests,
+        walletTxs,
         auditLogs,
         loading,
         unreadNotificationsCount,
@@ -909,9 +1089,13 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         setSelectedCategory,
         placeOrder,
         cancelOrder,
+        submitAddMoneyRequest,
+        refreshPayments,
         markNotificationRead,
         markAllNotificationsRead,
         submitSupportTicket,
+        approvePaymentRequest,
+        rejectPaymentRequest,
         upsertProduct,
         deleteProduct,
         deleteAllProducts,

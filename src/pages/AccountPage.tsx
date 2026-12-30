@@ -7,6 +7,7 @@ import {
   Headphones,
   LogOut,
   MailCheck,
+  Plus,
   ShieldCheck,
   UserPen,
   Wallet,
@@ -29,6 +30,7 @@ export function AccountPage() {
   const [saving, setSaving] = useState(false);
   const [verifySent, setVerifySent] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const [feedbackTone, setFeedbackTone] = useState<'success' | 'error'>('success');
 
   if (!profile) {
     return (
@@ -76,8 +78,10 @@ export function AccountPage() {
     try {
       await updateUserProfile({ fullName: editName, username: editUsername });
       setEditOpen(false);
+      setFeedbackTone('success');
       setFeedback('Profile updated.');
     } catch (err) {
+      setFeedbackTone('error');
       setFeedback(err instanceof Error ? err.message : 'Update failed.');
     } finally {
       setSaving(false);
@@ -85,8 +89,13 @@ export function AccountPage() {
   };
 
   const handleLogout = async () => {
-    await logout();
-    navigate('/');
+    try {
+      await logout();
+      navigate('/');
+    } catch (err) {
+      setFeedbackTone('error');
+      setFeedback(err instanceof Error ? err.message : 'Could not sign out. Please try again.');
+    }
   };
 
   return (
@@ -102,8 +111,14 @@ export function AccountPage() {
             <button
               type="button"
               onClick={async () => {
-                await resendVerification();
-                setVerifySent(true);
+                setFeedback('');
+                try {
+                  await resendVerification();
+                  setVerifySent(true);
+                } catch (err) {
+                  setFeedbackTone('error');
+                  setFeedback(err instanceof Error ? err.message : 'Failed to send verification email.');
+                }
               }}
               className="rounded-lg bg-amber-600 px-3 py-1.5 font-bold text-white hover:bg-amber-700 whitespace-nowrap"
             >
@@ -113,7 +128,7 @@ export function AccountPage() {
         </div>
       )}
 
-      {/* Centered Avatar Header matching Screenshot 5 */}
+      {/* Centered Avatar Header */}
       <div className="flex flex-col items-center text-center pt-2 pb-1">
         <div className="relative flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 via-blue-600 to-indigo-600 text-4xl font-display font-extrabold text-white shadow-xl shadow-blue-500/30 ring-4 ring-white dark:ring-slate-800">
           {profile.fullName.charAt(0).toUpperCase()}
@@ -133,7 +148,41 @@ export function AccountPage() {
         >
           Edit Profile
         </button>
-        {feedback && <p className="mt-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">{feedback}</p>}
+        {feedback && (
+          <p
+            className={`mt-1 text-xs font-semibold ${
+              feedbackTone === 'error'
+                ? 'text-red-600 dark:text-red-400'
+                : 'text-emerald-600 dark:text-emerald-400'
+            }`}
+          >
+            {feedback}
+          </p>
+        )}
+      </div>
+
+      {/* Wallet Balance Card */}
+      <div className="ac-card flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-violet-600 text-white shadow-md">
+            <Wallet className="h-5 w-5" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Wallet Balance
+            </p>
+            <p className="font-display text-xl font-extrabold text-slate-900 dark:text-white tabular-nums">
+              ৳{(Number(profile.walletBalance) || 0).toFixed(2)}
+            </p>
+          </div>
+        </div>
+        <Link
+          to="/add-money"
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl ac-btn-gradient px-3.5 text-xs font-bold text-white"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          Add Money
+        </Link>
       </div>
 
       {/* Support ID Card */}
@@ -172,6 +221,16 @@ export function AccountPage() {
             <ChevronRight className="h-4 w-4 text-red-400" />
           </Link>
         )}
+
+        <Link to="/add-money" className="flex items-center justify-between px-4 py-3.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition">
+          <span className="flex items-center gap-3 text-sm font-bold text-slate-800 dark:text-slate-100">
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-300">
+              <Wallet className="h-4 w-4" />
+            </span>
+            Add Money / Wallet
+          </span>
+          <ChevronRight className="h-4 w-4 text-slate-400" />
+        </Link>
 
         <button
           type="button"
