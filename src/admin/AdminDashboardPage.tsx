@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   Clock,
   Copy,
-  DollarSign,
   Globe,
   Image as ImageIcon,
   ImagePlus,
@@ -37,7 +36,7 @@ import { uploadImageAsset } from '../firebase/uploadImage';
 import { useAuth } from '../hooks/useAuth';
 import { useMarketplace } from '../hooks/useMarketplace';
 import { timestampToMs } from '../services/paymentService';
-import type { Banner, Category, OrderStatus, PaymentStatus, Product, ProductCurrency, ProductPackage, SiteSettings, Tutorial } from '../types';
+import type { Banner, Category, Order, OrderStatus, PaymentStatus, Product, ProductCurrency, ProductPackage, SiteSettings, Tutorial } from '../types';
 import { currencySymbol, formatMoney } from '../utils/currency';
 import { ImageUploadField } from './ImageUploadField';
 
@@ -112,6 +111,7 @@ export function AdminDashboardPage() {
     tickets,
     approvePaymentRequest,
     rejectPaymentRequest,
+    adjustUserWallet,
     upsertProduct,
     deleteProduct,
     deleteAllProducts,
@@ -153,6 +153,17 @@ export function AdminDashboardPage() {
   const [paymentNoteDrafts, setPaymentNoteDrafts] = useState<Record<string, string>>({});
   const [actingPaymentId, setActingPaymentId] = useState<string | null>(null);
   const [copiedTrxId, setCopiedTrxId] = useState<string | null>(null);
+  const [walletUserFilter, setWalletUserFilter] = useState('');
+  const [walletTargetUid, setWalletTargetUid] = useState('');
+  const [walletMode, setWalletMode] = useState<'credit' | 'debit'>('credit');
+  const [walletAmount, setWalletAmount] = useState('');
+  const [walletRefTrx, setWalletRefTrx] = useState('');
+  const [walletReason, setWalletReason] = useState('');
+  const [walletAdjusting, setWalletAdjusting] = useState(false);
+  const [userWalletDrafts, setUserWalletDrafts] = useState<
+    Record<string, { mode: 'credit' | 'debit'; amount: string; note: string }>
+  >({});
+  const [adjustingUserUid, setAdjustingUserUid] = useState<string | null>(null);
 
   const createEmptyProductDraft = () => ({
     id: undefined as string | undefined,
@@ -602,7 +613,9 @@ export function AdminDashboardPage() {
       !orderSearch.trim() ||
       o.orderCode.toLowerCase().includes(orderSearch.toLowerCase()) ||
       o.productName.toLowerCase().includes(orderSearch.toLowerCase()) ||
-      (o.userEmail || '').toLowerCase().includes(orderSearch.toLowerCase())
+      (o.userEmail || '').toLowerCase().includes(orderSearch.toLowerCase()) ||
+      (o.transactionId || '').toLowerCase().includes(orderSearch.toLowerCase()) ||
+      (o.paymentMethod || '').toLowerCase().includes(orderSearch.toLowerCase())
   );
 
   const filteredUsers = allUsers.filter(
@@ -809,6 +822,25 @@ export function AdminDashboardPage() {
                   className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-bold tabular-nums"
                 />
               </div>
+              <div>
+                <label className="block text-[10px] font-bold text-blue-600 dark:text-blue-400 mb-1">
+                  USD → BDT Exchange Rate (৳ per $1)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={1000}
+                  step="0.01"
+                  value={settingsDraft.usdToBdtRate ?? 120}
+                  onChange={(e) =>
+                    setSettingsDraft((s) => ({
+                      ...s,
+                      usdToBdtRate: Math.max(1, Number(e.target.value) || 120),
+                    }))
+                  }
+                  className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-bold tabular-nums"
+                />
+              </div>
               <div className="sm:col-span-2">
                 <label className="block text-[10px] font-bold text-slate-500 mb-1">
                   Payment Instructions
@@ -822,6 +854,188 @@ export function AdminDashboardPage() {
                 />
               </div>
             </div>
+          </form>
+
+          {/* Manual User Wallet Credit / Adjustment */}
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!walletTargetUid) {
+                flash('Please select a user first.', 'error');
+                return;
+              }
+              const amt = Number(walletAmount);
+              if (!Number.isFinite(amt) || amt <= 0) {
+                flash('Enter a valid amount greater than ৳0.', 'error');
+                return;
+              }
+              setWalletAdjusting(true);
+              try {
+                const newBal = await adjustUserWallet({
+                  targetUid: walletTargetUid,
+                  mode: walletMode,
+                  amount: amt,
+                  referenceTrxId: walletRefTrx.trim() || undefined,
+                  reason: walletReason.trim() || undefined,
+                });
+                const u = allUsers.find((item) => item.uid === walletTargetUid);
+                flash(
+                  `${walletMode === 'credit' ? 'Added' : 'Deducted'} ৳${amt.toFixed(2)} ${walletMode === 'credit' ? 'to' : 'from'} ${u?.fullName || u?.email || 'user'}'s wallet. New balance: ৳${newBal.toFixed(2)}`,
+                  'success'
+                );
+                setWalletAmount('');
+                setWalletRefTrx('');
+                setWalletReason('');
+              } catch (err) {
+                flash(err instanceof Error ? err.message : 'Wallet adjustment failed.', 'error');
+              } finally {
+                setWalletAdjusting(false);
+              }
+            }}
+            className="ac-card rounded-3xl p-5 space-y-4 border-blue-200/80 dark:border-blue-500/30"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div>
+                <h2 className="font-display text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Plus className="h-4 w-4 text-emerald-500" />
+                  Manual Credit / Adjust User Wallet
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  If a user&apos;s payment didn&apos;t show up on the website, directly add (or deduct) money in their website wallet.
+                </p>
+              </div>
+              <div className="flex rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setWalletMode('credit')}
+                  className={`h-8 px-3 text-xs font-extrabold transition ${
+                    walletMode === 'credit'
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  + Add ৳
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWalletMode('debit')}
+                  className={`h-8 px-3 text-xs font-extrabold transition ${
+                    walletMode === 'debit'
+                      ? 'bg-red-600 text-white'
+                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  - Deduct ৳
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                  Find User
+                </label>
+                <input
+                  type="text"
+                  value={walletUserFilter}
+                  onChange={(e) => setWalletUserFilter(e.target.value)}
+                  placeholder="Filter by email, name, or Support ID..."
+                  className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                  Select User Account *
+                </label>
+                <select
+                  required
+                  value={walletTargetUid}
+                  onChange={(e) => setWalletTargetUid(e.target.value)}
+                  className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-semibold"
+                >
+                  <option value="">-- Choose a user --</option>
+                  {allUsers
+                    .filter((u) => {
+                      const q = walletUserFilter.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        u.fullName.toLowerCase().includes(q) ||
+                        u.email.toLowerCase().includes(q) ||
+                        u.supportId.toLowerCase().includes(q)
+                      );
+                    })
+                    .map((u) => (
+                      <option key={u.uid} value={u.uid}>
+                        {u.fullName} ({u.email}) — ৳{(Number(u.walletBalance) || 0).toFixed(2)}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                  Amount (BDT ৳) *
+                </label>
+                <input
+                  type="number"
+                  required
+                  min={0.01}
+                  max={1000000}
+                  step="0.01"
+                  value={walletAmount}
+                  onChange={(e) => setWalletAmount(e.target.value)}
+                  placeholder="e.g. 500"
+                  className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm font-bold tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                  Reference / TrxID (optional)
+                </label>
+                <input
+                  type="text"
+                  value={walletRefTrx}
+                  onChange={(e) => setWalletRefTrx(e.target.value.toUpperCase())}
+                  placeholder="e.g. BL94X72KQ1"
+                  className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-mono uppercase"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                  Reason / Note (shown to user)
+                </label>
+                <input
+                  type="text"
+                  maxLength={160}
+                  value={walletReason}
+                  onChange={(e) => setWalletReason(e.target.value)}
+                  placeholder="e.g. Verified manual bKash payment that missed sync"
+                  className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={walletAdjusting || !walletTargetUid || !walletAmount}
+              className={`inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl text-xs sm:text-sm font-extrabold text-white transition disabled:opacity-60 ${
+                walletMode === 'credit'
+                  ? 'bg-emerald-600 hover:bg-emerald-700'
+                  : 'bg-red-600 hover:bg-red-700'
+              }`}
+            >
+              {walletAdjusting ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : walletMode === 'credit' ? (
+                <CheckCircle2 className="h-4 w-4" />
+              ) : (
+                <XCircle className="h-4 w-4" />
+              )}
+              {walletAdjusting
+                ? 'Updating Wallet...'
+                : walletMode === 'credit'
+                ? `Add ৳${Number(walletAmount) > 0 ? Number(walletAmount).toFixed(2) : '0.00'} to User Wallet`
+                : `Deduct ৳${Number(walletAmount) > 0 ? Number(walletAmount).toFixed(2) : '0.00'} from User Wallet`}
+            </button>
           </form>
 
           {/* Payment Request Summary Stats */}
@@ -1517,7 +1731,7 @@ export function AdminDashboardPage() {
             type="text"
             value={orderSearch}
             onChange={(e) => setOrderSearch(e.target.value)}
-            placeholder="Search orders by code, product, or email..."
+            placeholder="Search orders by code, product, email, method, or TrxID..."
             className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm"
           />
           {filteredOrders.length === 0 ? (
@@ -1525,34 +1739,157 @@ export function AdminDashboardPage() {
           ) : (
             filteredOrders.map((o) => (
               <div key={o.id} className="ac-card rounded-2xl p-4 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="font-mono text-xs font-bold text-slate-500">{o.orderCode}</span>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-mono text-xs font-bold text-slate-500">{o.orderCode}</span>
+                      {o.paymentMethod && (
+                        <span
+                          className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold text-white ${
+                            o.paymentMethod === 'bKash'
+                              ? 'bg-pink-600'
+                              : o.paymentMethod === 'Nagad'
+                              ? 'bg-orange-500'
+                              : 'bg-blue-600'
+                          }`}
+                        >
+                          {o.paymentMethod}
+                        </span>
+                      )}
+                      {o.paymentStatus && (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            o.paymentStatus === 'Paid' || o.paymentStatus === 'Verified'
+                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                              : o.paymentStatus === 'Rejected'
+                              ? 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300'
+                              : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                          }`}
+                        >
+                          {o.paymentStatus}
+                        </span>
+                      )}
+                    </div>
                     <h3 className="font-display text-sm font-extrabold text-slate-900 dark:text-white">
                       {o.productName} — {o.packageLabel}
                     </h3>
-                    <p className="text-xs text-slate-500">{o.userEmail || o.userId}</p>
+                    <p className="text-xs text-slate-500 truncate">
+                      {o.userEmail || o.userId}
+                      {o.senderNumber ? ` · Sender: ${o.senderNumber}` : ''}
+                    </p>
+                    {o.transactionId && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <code className="rounded-lg bg-slate-100 dark:bg-slate-800 px-2 py-0.5 font-mono text-[11px] font-extrabold text-slate-900 dark:text-white">
+                          TrxID: {o.transactionId}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(o.transactionId!);
+                              setCopiedTrxId(`ord-${o.id}`);
+                              window.setTimeout(() => setCopiedTrxId(null), 1500);
+                            } catch {
+                              setCopiedTrxId(null);
+                            }
+                          }}
+                          className="inline-flex h-6 items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 px-1.5 text-[10px] font-bold text-slate-600 dark:text-slate-300"
+                        >
+                          {copiedTrxId === `ord-${o.id}` ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                          {copiedTrxId === `ord-${o.id}` ? 'Copied' : 'Copy'}
+                        </button>
+                      </div>
+                    )}
+                    {o.note && (
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                        <strong>Note:</strong> {o.note}
+                      </p>
+                    )}
                   </div>
-                  <span className="inline-flex items-center gap-1 font-display text-base font-extrabold text-blue-700 dark:text-blue-400 tabular-nums">
-                    <DollarSign className="h-4 w-4" />
-                    {o.price.toFixed(2)}
-                  </span>
+                  <div className="text-right shrink-0 tabular-nums">
+                    <span className="font-display text-base font-extrabold text-blue-700 dark:text-blue-400">
+                      {formatMoney(o.price, o.currency)}
+                    </span>
+                    {o.currency !== 'BDT' && o.amountBdt ? (
+                      <p className="text-[11px] font-bold text-slate-500">
+                        ৳{Number(o.amountBdt).toFixed(2)}
+                      </p>
+                    ) : null}
+                  </div>
                 </div>
 
                 <div className="flex flex-col sm:flex-row gap-2">
-                  <input
-                    type="text"
-                    placeholder="Delivery key / license code"
-                    value={deliveryDrafts[o.id] ?? o.deliveryCode ?? ''}
-                    onChange={(e) => setDeliveryDrafts((d) => ({ ...d, [o.id]: e.target.value }))}
-                    className="h-9 flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-mono"
-                  />
+                  <div className="flex flex-1 gap-1.5">
+                    <input
+                      type="text"
+                      placeholder="Delivery key / license code"
+                      value={deliveryDrafts[o.id] ?? o.deliveryCode ?? ''}
+                      onChange={(e) => setDeliveryDrafts((d) => ({ ...d, [o.id]: e.target.value }))}
+                      className="h-9 flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await updateOrderStatus(
+                            o.id,
+                            o.status,
+                            deliveryDrafts[o.id] ?? o.deliveryCode ?? '',
+                            undefined,
+                            o.paymentStatus
+                          );
+                          flash(`Saved delivery key for ${o.orderCode}.`, 'success');
+                        } catch (err) {
+                          flash(err instanceof Error ? err.message : 'Failed to save key.', 'error');
+                        }
+                      }}
+                      className="h-9 shrink-0 rounded-xl ac-btn-gradient px-3 text-xs font-bold text-white"
+                    >
+                      Save Key
+                    </button>
+                  </div>
+
+                  {o.paymentMethod && (
+                    <select
+                      aria-label="Payment status"
+                      value={o.paymentStatus || 'Pending'}
+                      onChange={async (e) => {
+                        const nextPay = e.target.value as NonNullable<Order['paymentStatus']>;
+                        try {
+                          await updateOrderStatus(
+                            o.id,
+                            o.status,
+                            deliveryDrafts[o.id] ?? o.deliveryCode,
+                            undefined,
+                            nextPay
+                          );
+                          flash(`Order ${o.orderCode} payment marked ${nextPay}.`, 'success');
+                        } catch (err) {
+                          flash(err instanceof Error ? err.message : 'Failed to update payment status.', 'error');
+                        }
+                      }}
+                      className="h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs font-bold"
+                    >
+                      <option value="Pending">Pay: Pending</option>
+                      <option value="Verified">Pay: Verified</option>
+                      <option value="Paid">Pay: Paid</option>
+                      <option value="Rejected">Pay: Rejected</option>
+                    </select>
+                  )}
+
                   <select
+                    aria-label="Order status"
                     value={o.status}
                     onChange={async (e) => {
                       const nextStatus = e.target.value as OrderStatus;
                       try {
-                        await updateOrderStatus(o.id, nextStatus, deliveryDrafts[o.id] ?? o.deliveryCode);
+                        await updateOrderStatus(
+                          o.id,
+                          nextStatus,
+                          deliveryDrafts[o.id] ?? o.deliveryCode,
+                          undefined,
+                          o.paymentStatus
+                        );
                         flash(`Order ${o.orderCode} marked ${nextStatus}.`, 'success');
                       } catch (err) {
                         flash(err instanceof Error ? err.message : 'Failed to update order.', 'error');
@@ -1678,6 +2015,124 @@ export function AdminDashboardPage() {
                       {savingDiscountUid === u.uid ? 'Saving...' : 'Save %'}
                     </button>
                   </div>
+
+                  {/* Per-user Manual Wallet Add / Deduct */}
+                  {(() => {
+                    const wd = userWalletDrafts[u.uid] || { mode: 'credit' as const, amount: '', note: '' };
+                    const isAdj = adjustingUserUid === u.uid;
+                    return (
+                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                        <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1">
+                          <Wallet className="h-3.5 w-3.5 text-emerald-500" />
+                          Wallet (৳):
+                        </span>
+                        <div className="flex rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setUserWalletDrafts((prev) => ({
+                                ...prev,
+                                [u.uid]: { ...wd, mode: 'credit' },
+                              }))
+                            }
+                            className={`h-8 px-2 text-[11px] font-extrabold ${
+                              wd.mode === 'credit'
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            + Add
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setUserWalletDrafts((prev) => ({
+                                ...prev,
+                                [u.uid]: { ...wd, mode: 'debit' },
+                              }))
+                            }
+                            className={`h-8 px-2 text-[11px] font-extrabold ${
+                              wd.mode === 'debit'
+                                ? 'bg-red-600 text-white'
+                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            - Deduct
+                          </button>
+                        </div>
+                        <input
+                          type="number"
+                          min={0.01}
+                          step="0.01"
+                          value={wd.amount}
+                          onChange={(e) =>
+                            setUserWalletDrafts((prev) => ({
+                              ...prev,
+                              [u.uid]: { ...wd, amount: e.target.value },
+                            }))
+                          }
+                          placeholder="Amount ৳"
+                          className="h-8 w-24 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs font-bold tabular-nums"
+                        />
+                        <input
+                          type="text"
+                          value={wd.note}
+                          onChange={(e) =>
+                            setUserWalletDrafts((prev) => ({
+                              ...prev,
+                              [u.uid]: { ...wd, note: e.target.value },
+                            }))
+                          }
+                          placeholder="Note / TrxID (optional)"
+                          className="h-8 flex-1 min-w-[140px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+                        />
+                        <button
+                          type="button"
+                          disabled={isAdj || !(Number(wd.amount) > 0)}
+                          onClick={async () => {
+                            const amt = Number(wd.amount);
+                            if (!Number.isFinite(amt) || amt <= 0) {
+                              flash('Enter a valid amount greater than ৳0.', 'error');
+                              return;
+                            }
+                            setAdjustingUserUid(u.uid);
+                            try {
+                              const newBal = await adjustUserWallet({
+                                targetUid: u.uid,
+                                mode: wd.mode,
+                                amount: amt,
+                                reason: wd.note.trim() || undefined,
+                              });
+                              setUserWalletDrafts((prev) => ({
+                                ...prev,
+                                [u.uid]: { mode: wd.mode, amount: '', note: '' },
+                              }));
+                              flash(
+                                `${wd.mode === 'credit' ? 'Added' : 'Deducted'} ৳${amt.toFixed(2)} for ${u.fullName}. New balance: ৳${newBal.toFixed(2)}`,
+                                'success'
+                              );
+                            } catch (err) {
+                              flash(err instanceof Error ? err.message : 'Wallet update failed.', 'error');
+                            } finally {
+                              setAdjustingUserUid(null);
+                            }
+                          }}
+                          className={`inline-flex h-8 items-center gap-1 rounded-lg px-3 text-xs font-extrabold text-white disabled:opacity-50 ${
+                            wd.mode === 'credit'
+                              ? 'bg-emerald-600 hover:bg-emerald-700'
+                              : 'bg-red-600 hover:bg-red-700'
+                          }`}
+                        >
+                          {isAdj ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Wallet className="h-3.5 w-3.5" />
+                          )}
+                          {isAdj ? 'Saving...' : wd.mode === 'credit' ? 'Add ৳' : 'Deduct ৳'}
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })
@@ -2321,7 +2776,7 @@ export function AdminDashboardPage() {
                 Social Media &amp; Community Links
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Used for Homepage social cards, Footer icons, and Buy Now channel choices. Leave blank to hide.
+                Used for Homepage social cards, Footer icons, and fallback Set Up / community links. Leave blank to hide.
               </p>
             </div>
 

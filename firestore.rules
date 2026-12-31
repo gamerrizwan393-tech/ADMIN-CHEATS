@@ -45,7 +45,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'uid', 'fullName', 'username', 'email', 'supportId', 'avatarUrl',
           'role', 'isSuspended', 'walletBalance', 'diamondBalance',
-          'discountPercent', 'lifetimeOrders', 'totalSpent', 'createdAt', 'updatedAt'
+          'discountPercent', 'lifetimeOrders', 'totalSpent', 'lastOrderId', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.uid)
         && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 80
@@ -54,6 +54,7 @@ service cloud.firestore {
         && data.supportId is string && data.supportId.size() <= 24 && data.supportId.matches('^AC-[A-Z0-9]+$')
         && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 500))
         && (!('discountPercent' in data) || (data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 90))
+        && (!('lastOrderId' in data) || (data.lastOrderId is string && data.lastOrderId.size() <= 128))
         && data.role in ['user', 'admin']
         && data.isSuspended is bool
         && data.walletBalance is number && data.walletBalance >= 0
@@ -106,7 +107,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'orderCode', 'userId', 'userEmail', 'productId', 'productName',
-          'productImage', 'packageLabel', 'originalPrice', 'price',
+          'productImage', 'packageLabel', 'originalPrice', 'price', 'currency',
+          'amountBdt', 'paymentMethod', 'paymentStatus', 'transactionId', 'senderNumber',
           'discountPercent', 'diamondsEarned', 'status', 'note',
           'deliveryCode', 'idempotencyKey', 'createdAt', 'updatedAt'
         ])
@@ -120,7 +122,13 @@ service cloud.firestore {
         && (!('productImage' in data) || (data.productImage is string && data.productImage.size() <= 350000))
         && data.packageLabel is string && data.packageLabel.size() >= 1 && data.packageLabel.size() <= 32
         && (!('originalPrice' in data) || (data.originalPrice is number && data.originalPrice >= 0))
-        && data.price is number && data.price >= 0 && data.price <= 100000
+        && data.price is number && data.price >= 0 && data.price <= 1000000
+        && (!('currency' in data) || (data.currency in ['USD', 'BDT']))
+        && (!('amountBdt' in data) || (data.amountBdt is number && data.amountBdt >= 0 && data.amountBdt <= 1000000))
+        && (!('paymentMethod' in data) || (data.paymentMethod in ['Wallet', 'bKash', 'Nagad']))
+        && (!('paymentStatus' in data) || (data.paymentStatus in ['Paid', 'Pending', 'Verified', 'Rejected']))
+        && (!('transactionId' in data) || (data.transactionId is string && data.transactionId.size() >= 4 && data.transactionId.size() <= 40 && data.transactionId.matches('^[A-Z0-9]+$')))
+        && (!('senderNumber' in data) || (data.senderNumber is string && data.senderNumber.size() <= 24))
         && (!('discountPercent' in data) || (data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 95))
         && (!('diamondsEarned' in data) || (data.diamondsEarned is number && data.diamondsEarned >= 0 && data.diamondsEarned <= 1000000))
         && data.status in ['Pending', 'Processing', 'Completed', 'Cancelled', 'Refunded']
@@ -203,7 +211,7 @@ service cloud.firestore {
           'youtubeUrl', 'youtubeSub', 'facebookUrl', 'supportEmail', 'emailSub',
           'supportWhatsappUrl', 'supportTelegramUrl', 'supportDiscordUrl',
           'bkashNumber', 'bkashAccountType', 'nagadNumber', 'nagadAccountType',
-          'paymentInstructions', 'minAddMoneyAmount',
+          'paymentInstructions', 'minAddMoneyAmount', 'usdToBdtRate',
           'updatedAt'
         ])
         && data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 60
@@ -224,6 +232,7 @@ service cloud.firestore {
         && (!('nagadAccountType' in data) || (data.nagadAccountType is string && data.nagadAccountType.size() <= 40))
         && (!('paymentInstructions' in data) || (data.paymentInstructions is string && data.paymentInstructions.size() <= 600))
         && (!('minAddMoneyAmount' in data) || (data.minAddMoneyAmount is number && data.minAddMoneyAmount >= 1 && data.minAddMoneyAmount <= 100000))
+        && (!('usdToBdtRate' in data) || (data.usdToBdtRate is number && data.usdToBdtRate >= 1 && data.usdToBdtRate <= 1000))
         && (!('earnDiamondsPerDollar' in data) || (data.earnDiamondsPerDollar is number && data.earnDiamondsPerDollar >= 0 && data.earnDiamondsPerDollar <= 1000))
         && (!('redeemRateDiamonds' in data) || (data.redeemRateDiamonds is number && data.redeemRateDiamonds >= 0 && data.redeemRateDiamonds <= 10000));
     }
@@ -335,6 +344,23 @@ service cloud.firestore {
             && incoming().lifetimeOrders == existing().lifetimeOrders
             && incoming().totalSpent == existing().totalSpent
             && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'username', 'avatarUrl', 'updatedAt'])
+          ) ||
+          (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().isSuspended == existing().isSuspended
+            && incoming().diamondBalance == existing().diamondBalance
+            && incoming().diff(existing()).affectedKeys().hasOnly(['walletBalance', 'lifetimeOrders', 'totalSpent', 'lastOrderId', 'updatedAt'])
+            && incoming().walletBalance >= 0
+            && incoming().walletBalance < existing().walletBalance
+            && incoming().lifetimeOrders == existing().lifetimeOrders + 1
+            && incoming().totalSpent >= existing().totalSpent
+            && ('lastOrderId' in incoming())
+            && isValidId(incoming().lastOrderId)
+            && getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data.userId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data.paymentMethod == 'Wallet'
+            && getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data.paymentStatus == 'Paid'
+            && math.abs((existing().walletBalance - incoming().walletBalance) - getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data.amountBdt) <= 0.02
           )
         );
       allow delete: if isValidId(userId) && isAdmin();
@@ -372,7 +398,22 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (!exists(/databases/$(database)/documents/orders/$(orderId)))
-        && exists(/databases/$(database)/documents/products/$(incoming().productId));
+        && exists(/databases/$(database)/documents/products/$(incoming().productId))
+        && (
+          !('paymentMethod' in incoming()) ||
+          (
+            incoming().paymentMethod == 'Wallet'
+            && incoming().paymentStatus == 'Paid'
+            && ('amountBdt' in incoming()) && incoming().amountBdt > 0
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastOrderId == orderId
+          ) ||
+          (
+            incoming().paymentMethod in ['bKash', 'Nagad']
+            && incoming().paymentStatus == 'Pending'
+            && ('transactionId' in incoming())
+            && getAfter(/databases/$(database)/documents/transactionIndex/$(incoming().transactionId)).data.requestId == orderId
+          )
+        );
       allow update: if isSignedIn()
         && isValidId(orderId)
         && isValidOrder(incoming())
@@ -518,12 +559,25 @@ service cloud.firestore {
     match /walletTransactions/{txId} {
       allow get: if isSignedIn() && isValidId(txId) && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow create: if isAdmin()
-        && isValidId(txId)
+      allow create: if isValidId(txId)
         && isValidWalletTx(incoming())
         && incoming().id == txId
         && !exists(/databases/$(database)/documents/walletTransactions/$(txId))
-        && incoming().createdAt == request.time;
+        && incoming().createdAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isSignedIn()
+            && incoming().userId == request.auth.uid
+            && incoming().type == 'order'
+            && incoming().method == 'Wallet'
+            && incoming().amount < 0
+            && getAfter(/databases/$(database)/documents/orders/$(incoming().referenceId)).data.userId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/orders/$(incoming().referenceId)).data.paymentMethod == 'Wallet'
+            && math.abs((-incoming().amount) - getAfter(/databases/$(database)/documents/orders/$(incoming().referenceId)).data.amountBdt) <= 0.02
+            && math.abs(incoming().balanceAfter - getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance) <= 0.02
+          )
+        );
       allow update, delete: if false;
     }
 

@@ -4,8 +4,35 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useMarketplace } from '../hooks/useMarketplace';
 import type { Order, OrderStatus } from '../types';
+import { formatMoney } from '../utils/currency';
 
 const STATUS_TABS: ('All' | OrderStatus)[] = ['All', 'Pending', 'Processing', 'Completed', 'Cancelled', 'Refunded'];
+
+function paymentStatusBadge(status?: Order['paymentStatus']) {
+  switch (status) {
+    case 'Paid':
+    case 'Verified':
+      return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300';
+    case 'Rejected':
+      return 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300';
+    case 'Pending':
+    default:
+      return 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300';
+  }
+}
+
+function methodBadge(method?: Order['paymentMethod']) {
+  switch (method) {
+    case 'bKash':
+      return 'bg-pink-600 text-white';
+    case 'Nagad':
+      return 'bg-orange-500 text-white';
+    case 'Wallet':
+      return 'bg-blue-600 text-white';
+    default:
+      return 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200';
+  }
+}
 
 function statusBadge(status: OrderStatus) {
   switch (status) {
@@ -53,7 +80,9 @@ export function OrderHistoryPage() {
       return (
         o.orderCode.toLowerCase().includes(q) ||
         o.productName.toLowerCase().includes(q) ||
-        o.packageLabel.toLowerCase().includes(q)
+        o.packageLabel.toLowerCase().includes(q) ||
+        (o.transactionId || '').toLowerCase().includes(q) ||
+        (o.paymentMethod || '').toLowerCase().includes(q)
       );
     });
   }, [orders, statusFilter, queryText]);
@@ -155,6 +184,16 @@ export function OrderHistoryPage() {
                     <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${statusBadge(order.status)}`}>
                       {order.status}
                     </span>
+                    {order.paymentMethod && (
+                      <span className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold ${methodBadge(order.paymentMethod)}`}>
+                        {order.paymentMethod}
+                      </span>
+                    )}
+                    {order.paymentStatus && (
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${paymentStatusBadge(order.paymentStatus)}`}>
+                        {order.paymentStatus}
+                      </span>
+                    )}
                   </div>
                   <h3 className="mt-1 font-display text-base font-extrabold text-slate-900 dark:text-white truncate">
                     {order.productName}
@@ -162,11 +201,21 @@ export function OrderHistoryPage() {
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     {order.packageLabel} · {formatDateTime(order.createdAt)}
                   </p>
+                  {order.transactionId && (
+                    <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                      TrxID: {order.transactionId}
+                    </p>
+                  )}
                 </div>
                 <div className="text-right shrink-0">
                   <p className="font-display text-lg font-extrabold text-blue-700 dark:text-blue-400 tabular-nums">
-                    ${order.price.toFixed(2)}
+                    {formatMoney(order.price, order.currency)}
                   </p>
+                  {order.currency !== 'BDT' && order.amountBdt ? (
+                    <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
+                      ≈ ৳{Number(order.amountBdt).toFixed(2)}
+                    </p>
+                  ) : null}
                 </div>
               </div>
             </button>
@@ -216,10 +265,55 @@ export function OrderHistoryPage() {
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Price</span>
-                <span className="font-bold text-blue-700 dark:text-blue-400 tabular-nums">
-                  ${selectedOrder.price.toFixed(2)}
+                <span className="font-bold text-blue-700 dark:text-blue-400 tabular-nums text-right">
+                  {formatMoney(selectedOrder.price, selectedOrder.currency)}
+                  {selectedOrder.currency !== 'BDT' && selectedOrder.amountBdt ? (
+                    <span className="block text-[11px] text-slate-500">
+                      ≈ ৳{Number(selectedOrder.amountBdt).toFixed(2)}
+                    </span>
+                  ) : null}
                 </span>
               </div>
+              {selectedOrder.paymentMethod && (
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500">Payment Method</span>
+                  <span className="flex items-center gap-1.5">
+                    <span className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold ${methodBadge(selectedOrder.paymentMethod)}`}>
+                      {selectedOrder.paymentMethod}
+                    </span>
+                    {selectedOrder.paymentStatus && (
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${paymentStatusBadge(selectedOrder.paymentStatus)}`}>
+                        {selectedOrder.paymentStatus}
+                      </span>
+                    )}
+                  </span>
+                </div>
+              )}
+              {selectedOrder.senderNumber && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Sender Number</span>
+                  <span className="font-mono font-bold text-slate-900 dark:text-white">
+                    {selectedOrder.senderNumber}
+                  </span>
+                </div>
+              )}
+              {selectedOrder.transactionId && (
+                <div className="flex justify-between items-center gap-2">
+                  <span className="text-slate-500">Transaction ID</span>
+                  <div className="flex items-center gap-1.5">
+                    <code className="font-mono text-xs font-bold text-slate-900 dark:text-white">
+                      {selectedOrder.transactionId}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => copyText(`trx-${selectedOrder.id}`, selectedOrder.transactionId!)}
+                      className="inline-flex h-6 items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 px-1.5 text-[10px] font-bold text-slate-600 dark:text-slate-300"
+                    >
+                      {copiedId === `trx-${selectedOrder.id}` ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                    </button>
+                  </div>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span className="text-slate-500">Ordered</span>
                 <span className="font-medium text-slate-700 dark:text-slate-200">

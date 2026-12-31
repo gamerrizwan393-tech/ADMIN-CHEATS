@@ -71,6 +71,7 @@ export const DEFAULT_SETTINGS: SiteSettings = {
   paymentInstructions:
     'Send money to the number above, then enter the exact amount and Transaction ID (TrxID) below. Admin will verify manually and add the balance to your wallet.',
   minAddMoneyAmount: 10,
+  usdToBdtRate: 120,
 };
 
 export const SEED_CATEGORIES: Category[] = [

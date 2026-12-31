@@ -14,6 +14,7 @@ export interface UserProfile {
   discountPercent?: number;
   lifetimeOrders: number;
   totalSpent: number;
+  lastOrderId?: string;
   createdAt?: string | number | unknown;
   updatedAt?: string | number | unknown;
 }
@@ -72,6 +73,12 @@ export interface Order {
   packageLabel: string;
   originalPrice?: number;
   price: number;
+  currency?: ProductCurrency;
+  amountBdt?: number;
+  paymentMethod?: 'Wallet' | 'bKash' | 'Nagad';
+  paymentStatus?: 'Paid' | 'Pending' | 'Verified' | 'Rejected';
+  transactionId?: string;
+  senderNumber?: string;
   discountPercent?: number;
   diamondsEarned?: number;
   status: OrderStatus;
@@ -180,6 +187,7 @@ export interface SiteSettings {
   nagadAccountType?: string;
   paymentInstructions?: string;
   minAddMoneyAmount?: number;
+  usdToBdtRate?: number;
 }
 
 export type PaymentMethod = 'bKash' | 'Nagad';

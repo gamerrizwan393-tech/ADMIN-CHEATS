@@ -25,10 +25,12 @@ import {
 import { db, isFirebaseConfigured } from '../firebase/config';
 import { getFriendlyErrorMessage, handleFirestoreError, OperationType } from '../firebase/errors';
 import {
+  adjustUserWalletAtomic,
   approvePaymentRequestAtomic,
   fetchAllPaymentRequests,
   fetchUserPayments,
   getPaymentAdapter,
+  placeProductOrderAtomic,
   rejectPaymentRequestAtomic,
 } from '../services/paymentService';
 import type {
@@ -236,6 +238,7 @@ function buildCleanSettingsPayload(input: SiteSettings): SiteSettings {
     nagadAccountType: (input.nagadAccountType || 'Personal (Send Money)').trim().slice(0, 40),
     paymentInstructions: (input.paymentInstructions || '').trim().slice(0, 600),
     minAddMoneyAmount: Math.min(100000, Math.max(1, Math.round(Number(input.minAddMoneyAmount) || 10))),
+    usdToBdtRate: Math.min(1000, Math.max(1, Math.round((Number(input.usdToBdtRate) || 120) * 100) / 100)),
   };
 }
 
@@ -264,6 +267,19 @@ interface MarketplaceContextValue {
   selectedCategory: string;
   setSelectedCategory: (cat: string) => void;
   placeOrder: (product: Product, pkg: ProductPackage, idempotencyKey: string, note?: string) => Promise<PlaceOrderResult>;
+  placePaidOrder: (payload: {
+    product: Product;
+    pkg: ProductPackage;
+    finalPrice: number;
+    originalPrice: number;
+    discountPercent: number;
+    amountBdt: number;
+    paymentMethod: 'Wallet' | 'bKash' | 'Nagad';
+    transactionId?: string;
+    senderNumber?: string;
+    note?: string;
+    idempotencyKey: string;
+  }) => Promise<PlaceOrderResult>;
   cancelOrder: (orderId: string) => Promise<void>;
   submitAddMoneyRequest: (payload: {
     method: PaymentMethod;
@@ -278,6 +294,13 @@ interface MarketplaceContextValue {
   // Admin actions
   approvePaymentRequest: (requestId: string, adminNote?: string) => Promise<void>;
   rejectPaymentRequest: (requestId: string, adminNote?: string) => Promise<void>;
+  adjustUserWallet: (params: {
+    targetUid: string;
+    mode: 'credit' | 'debit';
+    amount: number;
+    reason?: string;
+    referenceTrxId?: string;
+  }) => Promise<number>;
   upsertProduct: (product: Product) => Promise<void>;
   deleteProduct: (id: string) => Promise<void>;
   deleteAllProducts: () => Promise<void>;
@@ -287,7 +310,13 @@ interface MarketplaceContextValue {
   deleteBanner: (id: string) => Promise<void>;
   upsertTutorial: (tut: Tutorial) => Promise<void>;
   deleteTutorial: (id: string) => Promise<void>;
-  updateOrderStatus: (orderId: string, status: OrderStatus, deliveryCode?: string, note?: string) => Promise<void>;
+  updateOrderStatus: (
+    orderId: string,
+    status: OrderStatus,
+    deliveryCode?: string,
+    note?: string,
+    paymentStatus?: Order['paymentStatus']
+  ) => Promise<void>;
   updateSettings: (next: SiteSettings) => Promise<void>;
   publishAnnouncement: (title: string, message: string) => Promise<void>;
   toggleUserSuspended: (uid: string, next: boolean) => Promise<void>;
@@ -806,7 +835,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     orderId: string,
     status: OrderStatus,
     deliveryCode?: string,
-    note?: string
+    note?: string,
+    paymentStatus?: Order['paymentStatus']
   ) => {
     if (isDemoMode) {
       const patch = (o: Order): Order =>
@@ -816,6 +846,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
               status,
               deliveryCode: deliveryCode !== undefined ? deliveryCode : o.deliveryCode,
               note: note !== undefined ? note : o.note,
+              paymentStatus: paymentStatus !== undefined ? paymentStatus : o.paymentStatus,
               updatedAt: Date.now(),
             }
           : o;
@@ -831,10 +862,22 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       };
       if (deliveryCode !== undefined) updatePayload.deliveryCode = deliveryCode.slice(0, 240);
       if (note !== undefined) updatePayload.note = note.slice(0, 500);
+      if (paymentStatus !== undefined) updatePayload.paymentStatus = paymentStatus;
       await updateDoc(doc(db, 'orders', orderId), updatePayload);
-      setAllOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status, deliveryCode: deliveryCode ?? o.deliveryCode, note: note ?? o.note, updatedAt: Date.now() } : o)));
-      setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status, deliveryCode: deliveryCode ?? o.deliveryCode, note: note ?? o.note, updatedAt: Date.now() } : o)));
-      await logAudit('update_order_status', `${orderId} -> ${status}`);
+      const applyPatch = (o: Order): Order =>
+        o.id === orderId
+          ? {
+              ...o,
+              status,
+              deliveryCode: deliveryCode ?? o.deliveryCode,
+              note: note ?? o.note,
+              paymentStatus: paymentStatus ?? o.paymentStatus,
+              updatedAt: Date.now(),
+            }
+          : o;
+      setAllOrders((prev) => prev.map(applyPatch));
+      setOrders((prev) => prev.map(applyPatch));
+      await logAudit('update_order_status', `${orderId} -> ${status}${paymentStatus ? ` (${paymentStatus})` : ''}`);
     } catch (err) {
       throwFriendlyFirestoreError(err, OperationType.UPDATE, `orders/${orderId}`);
     }
@@ -1064,6 +1107,83 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     );
   };
 
+  const placePaidOrder = async (payload: {
+    product: Product;
+    pkg: ProductPackage;
+    finalPrice: number;
+    originalPrice: number;
+    discountPercent: number;
+    amountBdt: number;
+    paymentMethod: 'Wallet' | 'bKash' | 'Nagad';
+    transactionId?: string;
+    senderNumber?: string;
+    note?: string;
+    idempotencyKey: string;
+  }): Promise<PlaceOrderResult> => {
+    if (!firebaseUser || !profile) {
+      throw new Error('Please sign in first to place an order.');
+    }
+    const existing = orders.find((o) => o.idempotencyKey === payload.idempotencyKey);
+    if (existing) return { order: existing, isDuplicate: true };
+
+    const { order } = await placeProductOrderAtomic({
+      uid: firebaseUser.uid,
+      userEmail: profile.email,
+      product: payload.product,
+      pkg: payload.pkg,
+      finalPrice: payload.finalPrice,
+      originalPrice: payload.originalPrice,
+      discountPercent: payload.discountPercent,
+      currency: payload.product.currency || 'USD',
+      amountBdt: payload.amountBdt,
+      paymentMethod: payload.paymentMethod,
+      transactionId: payload.transactionId,
+      senderNumber: payload.senderNumber,
+      note: payload.note,
+      idempotencyKey: payload.idempotencyKey,
+    });
+
+    setOrders((prev) => (prev.some((o) => o.id === order.id) ? prev : [order, ...prev]));
+    if (isAdmin) {
+      setAllOrders((prev) => (prev.some((o) => o.id === order.id) ? prev : [order, ...prev]));
+    }
+    if (payload.paymentMethod === 'Wallet') {
+      fetchUserPayments(firebaseUser.uid)
+        .then(({ transactions }) => setWalletTxs(transactions))
+        .catch(() => {});
+    }
+    return { order, isDuplicate: false };
+  };
+
+  const adjustUserWallet = async (params: {
+    targetUid: string;
+    mode: 'credit' | 'debit';
+    amount: number;
+    reason?: string;
+    referenceTrxId?: string;
+  }): Promise<number> => {
+    if (!isAdmin || !firebaseUser) {
+      throw new Error('Only authorized admins can adjust user wallet balances.');
+    }
+    const result = await adjustUserWalletAtomic({
+      ...params,
+      adminEmail: firebaseUser.email || profile?.email || 'admin',
+    });
+    setAllUsers((prev) =>
+      prev.map((u) => (u.uid === params.targetUid ? { ...u, walletBalance: result.newBalance } : u))
+    );
+    if (params.targetUid === firebaseUser.uid) {
+      fetchUserPayments(firebaseUser.uid)
+        .then(({ transactions }) => setWalletTxs(transactions))
+        .catch(() => {});
+    }
+    await logAudit(
+      params.mode === 'credit' ? 'admin_wallet_credit' : 'admin_wallet_debit',
+      `${result.userEmail || params.targetUid} (${result.signedAmount >= 0 ? '+' : ''}৳${result.signedAmount.toFixed(2)} -> ৳${result.newBalance.toFixed(2)})`
+    );
+    return result.newBalance;
+  };
+
   const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
 
   return (
@@ -1088,6 +1208,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         selectedCategory,
         setSelectedCategory,
         placeOrder,
+        placePaidOrder,
         cancelOrder,
         submitAddMoneyRequest,
         refreshPayments,
@@ -1096,6 +1217,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         submitSupportTicket,
         approvePaymentRequest,
         rejectPaymentRequest,
+        adjustUserWallet,
         upsertProduct,
         deleteProduct,
         deleteAllProducts,

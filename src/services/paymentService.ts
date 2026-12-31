@@ -11,9 +11,13 @@ import {
 import { db } from '../firebase/config';
 import { getFriendlyErrorMessage } from '../firebase/errors';
 import type {
+  Order,
   PaymentMethod,
   PaymentProvider,
   PaymentRequest,
+  Product,
+  ProductCurrency,
+  ProductPackage,
   UserProfile,
   WalletTransaction,
 } from '../types';
@@ -357,4 +361,347 @@ export async function fetchAllPaymentRequests(): Promise<PaymentRequest[]> {
   return snap.docs
     .map((d) => d.data() as PaymentRequest)
     .sort((a, b) => timestampToMs(b.createdAt) - timestampToMs(a.createdAt));
+}
+
+export interface PaidOrderInput {
+  uid: string;
+  userEmail?: string;
+  product: Product;
+  pkg: ProductPackage;
+  finalPrice: number;
+  originalPrice: number;
+  discountPercent: number;
+  currency: ProductCurrency;
+  amountBdt: number;
+  paymentMethod: 'Wallet' | 'bKash' | 'Nagad';
+  transactionId?: string;
+  senderNumber?: string;
+  note?: string;
+  idempotencyKey: string;
+}
+
+/**
+ * Atomic product checkout supporting:
+ * - Website Wallet (deducts balance + creates Paid order + writes ledger debit)
+ * - bKash / Nagad (locks unique TrxID globally + creates Pending order)
+ */
+export async function placeProductOrderAtomic(input: PaidOrderInput): Promise<{
+  order: Order;
+  newBalance?: number;
+}> {
+  const orderId = input.idempotencyKey.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || makePaymentId('ord');
+  const amountBdt = roundMoney(input.amountBdt);
+  const finalPrice = roundMoney(input.finalPrice);
+  const originalPrice = roundMoney(Math.max(finalPrice, input.originalPrice));
+
+  if (!Number.isFinite(amountBdt) || amountBdt <= 0) {
+    throw new Error('Invalid order amount.');
+  }
+
+  const orderCode = `AC-${Date.now().toString(36).toUpperCase().slice(-5)}${Math.random()
+    .toString(36)
+    .toUpperCase()
+    .slice(2, 5)}`;
+
+  const orderRef = doc(db, 'orders', orderId);
+  const cleanNote = (input.note || '').trim().slice(0, 500);
+  const cleanSender = sanitizeSenderNumber(input.senderNumber);
+
+  if (input.paymentMethod === 'Wallet') {
+    const userRef = doc(db, 'users', input.uid);
+    const wtxId = `wtx_${orderId}`.slice(0, 128);
+    const wtxRef = doc(db, 'walletTransactions', wtxId);
+
+    const orderPayload: Record<string, unknown> = {
+      id: orderId,
+      orderCode,
+      userId: input.uid,
+      productId: input.product.id,
+      productName: (input.product.name || 'Product').trim().slice(0, 80),
+      packageLabel: (input.pkg.label || 'Plan').trim().slice(0, 32),
+      originalPrice,
+      price: finalPrice,
+      currency: input.currency,
+      amountBdt,
+      paymentMethod: 'Wallet',
+      paymentStatus: 'Paid',
+      discountPercent: Math.min(95, Math.max(0, Number(input.discountPercent) || 0)),
+      diamondsEarned: 0,
+      status: 'Pending',
+      idempotencyKey: orderId,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (input.userEmail?.trim()) orderPayload.userEmail = input.userEmail.trim().slice(0, 120);
+    if (input.product.imageUrl?.trim()) orderPayload.productImage = input.product.imageUrl.trim().slice(0, 350000);
+    if (cleanNote) orderPayload.note = cleanNote;
+
+    try {
+      const result = await runTransaction(db, async (tx) => {
+        const userSnap = await tx.get(userRef);
+        if (!userSnap.exists()) throw new Error('USER_NOT_FOUND');
+        const existingOrder = await tx.get(orderRef);
+        if (existingOrder.exists()) {
+          return { existingOrder: existingOrder.data() as Order, newBalance: undefined };
+        }
+        const userData = userSnap.data() as UserProfile;
+        const currentBalance = roundMoney(Number(userData.walletBalance) || 0);
+        if (currentBalance < amountBdt) {
+          throw new Error('INSUFFICIENT_BALANCE');
+        }
+        const newBalance = roundMoney(currentBalance - amountBdt);
+        const nextLifetimeOrders = (Number(userData.lifetimeOrders) || 0) + 1;
+        const nextTotalSpent = roundMoney((Number(userData.totalSpent) || 0) + amountBdt);
+
+        tx.update(userRef, {
+          walletBalance: newBalance,
+          lifetimeOrders: nextLifetimeOrders,
+          totalSpent: nextTotalSpent,
+          lastOrderId: orderId,
+          updatedAt: serverTimestamp(),
+        });
+        tx.set(orderRef, orderPayload);
+        tx.set(wtxRef, {
+          id: wtxId,
+          userId: input.uid,
+          type: 'order',
+          method: 'Wallet',
+          amount: -amountBdt,
+          currency: 'BDT',
+          balanceAfter: newBalance,
+          description: `Order ${orderCode}: ${input.product.name} (${input.pkg.label})`.slice(0, 240),
+          referenceId: orderId,
+          createdAt: serverTimestamp(),
+        });
+
+        return { existingOrder: null, newBalance };
+      });
+
+      if (result.existingOrder) {
+        return { order: result.existingOrder, newBalance: result.newBalance };
+      }
+
+      return {
+        newBalance: result.newBalance,
+        order: {
+          id: orderId,
+          orderCode,
+          userId: input.uid,
+          userEmail: input.userEmail?.trim(),
+          productId: input.product.id,
+          productName: input.product.name,
+          productImage: input.product.imageUrl,
+          packageLabel: input.pkg.label,
+          originalPrice,
+          price: finalPrice,
+          currency: input.currency,
+          amountBdt,
+          paymentMethod: 'Wallet',
+          paymentStatus: 'Paid',
+          discountPercent: input.discountPercent,
+          diamondsEarned: 0,
+          status: 'Pending',
+          note: cleanNote || undefined,
+          idempotencyKey: orderId,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        },
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('INSUFFICIENT_BALANCE')) {
+        throw new Error('Insufficient wallet balance. Please Add Money first or pay with bKash/Nagad.');
+      }
+      if (msg.includes('USER_NOT_FOUND')) {
+        throw new Error('User profile not found. Please sign in again.');
+      }
+      throw new Error(getFriendlyErrorMessage(err));
+    }
+  }
+
+  // Manual bKash or Nagad checkout with global anti-duplicate TrxID lock
+  const trxKey = normalizeTrxId(input.transactionId || '');
+  if (trxKey.length < 4 || trxKey.length > 40) {
+    throw new Error('Please enter a valid Transaction ID (4–40 letters/numbers).');
+  }
+  const trxRef = doc(db, 'transactionIndex', trxKey);
+  const method: PaymentMethod = input.paymentMethod === 'Nagad' ? 'Nagad' : 'bKash';
+
+  const orderPayload: Record<string, unknown> = {
+    id: orderId,
+    orderCode,
+    userId: input.uid,
+    productId: input.product.id,
+    productName: (input.product.name || 'Product').trim().slice(0, 80),
+    packageLabel: (input.pkg.label || 'Plan').trim().slice(0, 32),
+    originalPrice,
+    price: finalPrice,
+    currency: input.currency,
+    amountBdt,
+    paymentMethod: method,
+    paymentStatus: 'Pending',
+    transactionId: trxKey,
+    discountPercent: Math.min(95, Math.max(0, Number(input.discountPercent) || 0)),
+    diamondsEarned: 0,
+    status: 'Pending',
+    idempotencyKey: orderId,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (input.userEmail?.trim()) orderPayload.userEmail = input.userEmail.trim().slice(0, 120);
+  if (input.product.imageUrl?.trim()) orderPayload.productImage = input.product.imageUrl.trim().slice(0, 350000);
+  if (cleanSender) orderPayload.senderNumber = cleanSender;
+  if (cleanNote) orderPayload.note = cleanNote;
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const existingTrx = await tx.get(trxRef);
+      if (existingTrx.exists()) {
+        throw new Error('DUPLICATE_TRX_ID');
+      }
+      tx.set(trxRef, {
+        trxKey,
+        transactionId: trxKey,
+        method,
+        userId: input.uid,
+        requestId: orderId,
+        createdAt: serverTimestamp(),
+      });
+      tx.set(orderRef, orderPayload);
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('DUPLICATE_TRX_ID')) {
+      throw new Error('This Transaction ID has already been used. Please check your TrxID.');
+    }
+    throw new Error(getFriendlyErrorMessage(err));
+  }
+
+  return {
+    order: {
+      id: orderId,
+      orderCode,
+      userId: input.uid,
+      userEmail: input.userEmail?.trim(),
+      productId: input.product.id,
+      productName: input.product.name,
+      productImage: input.product.imageUrl,
+      packageLabel: input.pkg.label,
+      originalPrice,
+      price: finalPrice,
+      currency: input.currency,
+      amountBdt,
+      paymentMethod: method,
+      paymentStatus: 'Pending',
+      transactionId: trxKey,
+      senderNumber: cleanSender || undefined,
+      discountPercent: input.discountPercent,
+      diamondsEarned: 0,
+      status: 'Pending',
+      note: cleanNote || undefined,
+      idempotencyKey: orderId,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    },
+  };
+}
+
+/**
+ * Admin-only manual wallet adjustment (credit or debit).
+ * Ideal when a user sent money externally or a deposit did not appear automatically.
+ * Updates balance, appends an immutable walletTransactions ledger entry, and notifies the user.
+ */
+export async function adjustUserWalletAtomic(params: {
+  targetUid: string;
+  mode: 'credit' | 'debit';
+  amount: number;
+  reason?: string;
+  referenceTrxId?: string;
+  adminEmail: string;
+}): Promise<{ newBalance: number; signedAmount: number; userEmail?: string; userName?: string }> {
+  const safeUid = params.targetUid.replace(/[^a-zA-Z0-9_-]/g, '');
+  const absAmount = roundMoney(params.amount);
+  if (!Number.isFinite(absAmount) || absAmount <= 0) {
+    throw new Error('Enter a valid amount greater than ৳0.');
+  }
+  if (absAmount > 1000000) {
+    throw new Error('Maximum single adjustment is ৳1,000,000.');
+  }
+
+  const adjId = makePaymentId('adj');
+  const userRef = doc(db, 'users', safeUid);
+  const wtxId = `wtx_${adjId}`.slice(0, 128);
+  const wtxRef = doc(db, 'walletTransactions', wtxId);
+  const notifId = `notif_${adjId}`.slice(0, 128);
+  const notifRef = doc(db, 'notifications', notifId);
+  const signedAmount = params.mode === 'debit' ? -absAmount : absAmount;
+  const cleanReason = (params.reason || '').trim().slice(0, 160);
+  const cleanRef = normalizeTrxId(params.referenceTrxId || '');
+
+  const description = (
+    params.mode === 'credit'
+      ? `Admin wallet top-up${cleanRef ? ` (Ref: ${cleanRef})` : ''}${cleanReason ? ` — ${cleanReason}` : ''}`
+      : `Admin wallet deduction${cleanRef ? ` (Ref: ${cleanRef})` : ''}${cleanReason ? ` — ${cleanReason}` : ''}`
+  ).slice(0, 240);
+
+  try {
+    return await runTransaction(db, async (tx) => {
+      const userSnap = await tx.get(userRef);
+      if (!userSnap.exists()) throw new Error('USER_NOT_FOUND');
+      const userData = userSnap.data() as UserProfile;
+      const currentBalance = roundMoney(Number(userData.walletBalance) || 0);
+      const newBalance = roundMoney(currentBalance + signedAmount);
+      if (newBalance < 0) {
+        throw new Error('INSUFFICIENT_USER_BALANCE');
+      }
+
+      tx.update(userRef, {
+        walletBalance: newBalance,
+        updatedAt: serverTimestamp(),
+      });
+
+      const wtxPayload: Record<string, unknown> = {
+        id: wtxId,
+        userId: safeUid,
+        type: 'adjustment',
+        method: 'Admin',
+        amount: signedAmount,
+        currency: 'BDT',
+        balanceAfter: newBalance,
+        description,
+        referenceId: adjId,
+        createdAt: serverTimestamp(),
+      };
+      if (cleanRef) wtxPayload.transactionId = cleanRef;
+      tx.set(wtxRef, wtxPayload);
+
+      tx.set(notifRef, {
+        id: notifId,
+        userId: safeUid,
+        title: params.mode === 'credit' ? 'Wallet Balance Added' : 'Wallet Balance Updated',
+        message: (
+          params.mode === 'credit'
+            ? `Admin added ৳${absAmount.toFixed(2)} to your wallet.${cleanReason ? ` Note: ${cleanReason}` : ''} New balance: ৳${newBalance.toFixed(2)}.`
+            : `Admin deducted ৳${absAmount.toFixed(2)} from your wallet.${cleanReason ? ` Note: ${cleanReason}` : ''} New balance: ৳${newBalance.toFixed(2)}.`
+        ).slice(0, 400),
+        type: 'payment',
+        read: false,
+        createdAt: serverTimestamp(),
+      });
+
+      return {
+        newBalance,
+        signedAmount,
+        userEmail: userData.email,
+        userName: userData.fullName,
+      };
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('USER_NOT_FOUND')) throw new Error('User account not found.');
+    if (msg.includes('INSUFFICIENT_USER_BALANCE')) {
+      throw new Error("Cannot deduct more than the user's current wallet balance.");
+    }
+    throw new Error(getFriendlyErrorMessage(err));
+  }
 }
